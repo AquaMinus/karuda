@@ -1,0 +1,179 @@
+import { useState, useEffect, useRef, type KeyboardEvent } from 'react'
+import { motion, AnimatePresence } from 'framer-motion'
+import { MessageCircle } from 'lucide-react'
+import type { RoomPlayer } from '../api/types'
+import { Badge, Button, Input, Menu, type MenuItem } from './ui'
+
+interface ChatMessage {
+  id: number
+  user_id: number
+  username: string
+  role: string
+  text: string
+  isEgg?: boolean
+  fromName?: string
+  targetName?: string
+}
+
+interface ChatRoomProps {
+  messages: ChatMessage[]
+  players: RoomPlayer[]
+  currentUserId: number
+  isSpectator: boolean
+  onSend: (text: string) => void
+  onEgg: (targetId: number) => void
+  /** 浮动按钮定位类覆盖（默认 bottom-4 right-4）；战场移动端需上移避让底部计分条 */
+  fabClassName?: string
+}
+
+export function ChatRoom({ messages, players, currentUserId, isSpectator, onSend, onEgg, fabClassName = 'bottom-4 right-4' }: ChatRoomProps) {
+  const [open, setOpen] = useState(false)
+  const [input, setInput] = useState('')
+  const [showEggMenu, setShowEggMenu] = useState(false)
+  const [unread, setUnread] = useState(0)
+  const bottomRef = useRef<HTMLDivElement>(null)
+  const prevLen = useRef(messages.length)
+
+  // 未读计数
+  useEffect(() => {
+    if (!open && messages.length > prevLen.current) {
+      setUnread(n => n + messages.length - prevLen.current)
+    }
+    prevLen.current = messages.length
+  }, [messages.length, open])
+
+  // 滚到底部
+  useEffect(() => {
+    if (open) {
+      bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
+      setUnread(0)
+    }
+  }, [messages.length, open])
+
+  const handleSend = () => {
+    const text = input.trim()
+    if (!text) return
+    onSend(text)
+    setInput('')
+  }
+
+  const handleKey = (e: KeyboardEvent) => {
+    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); handleSend() }
+  }
+
+  // 可以被丢蛋的目标（非自己）
+  const targets = players.filter(p => p.user_id !== currentUserId && p.online)
+
+  // 丢蛋菜单条目：经 item.render 保留原「🎯 用户名」胶囊按钮样式，点击丢蛋后收起菜单
+  const eggItems: MenuItem[] = targets.length === 0
+    ? [{ key: 'empty', render: () => <span className="text-muted text-tiny">暂无可丢的目标</span> }]
+    : targets.map(p => ({
+        key: String(p.user_id),
+        render: (close: () => void) => (
+          <button
+            type="button"
+            onClick={() => { onEgg(p.user_id); close() }}
+            className="text-tiny px-2.5 py-1 rounded-full transition-all hover:scale-105 bg-warning/10 border border-warning/25 text-warning/90">
+            🎯 {p.username}
+          </button>
+        ),
+      }))
+
+  return (
+    <>
+      {/* 浮动按钮 — 定位由 fabClassName 控制，移动端战场由调用方上移避让计分条 */}
+      <div className={`fixed z-float flex flex-col items-end gap-2 ${fabClassName}`}>
+        <AnimatePresence>
+          {open && (
+            <motion.div
+              initial={{ opacity: 0, y: 20, scale: 0.9 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 20, scale: 0.9 }}
+              transition={{ duration: 0.2 }}
+              className="w-72 sm:w-80 rounded-2xl overflow-hidden shadow-2xl flex flex-col bg-ink-deep/95 border border-gold/15 backdrop-blur"
+              style={{ height: '360px' }}
+            >
+              {/* 头部 */}
+              <div className="flex items-center justify-between px-4 py-2.5 border-b border-gold/10">
+                <span className="text-gold-light/90 text-caption font-serif flex items-center gap-1"><MessageCircle size={12} aria-hidden="true" />聊天</span>
+                <Menu
+                  open={showEggMenu}
+                  onOpenChange={setShowEggMenu}
+                  align="end"
+                  trigger={
+                    <Button variant="ghost" size="sm"
+                      className="bg-warning/10 border border-warning/30 text-warning/90 hover:bg-warning/20 hover:text-warning/90">
+                      🥚 丢鸡蛋
+                    </Button>
+                  }
+                  items={eggItems}
+                />
+              </div>
+
+              {/* 消息列表 */}
+              <div className="flex-1 overflow-y-auto px-3 py-2 space-y-1.5">
+                {messages.length === 0 && (
+                  <p className="text-muted text-tiny text-center mt-8">还没有消息，来说点什么吧</p>
+                )}
+                {messages.map(msg => (
+                  <div key={msg.id} className={`flex gap-1.5 ${msg.user_id === currentUserId ? 'flex-row-reverse' : ''}`}>
+                    {msg.isEgg ? (
+                      <div className="w-full text-center">
+                        <span className="text-tiny px-2 py-0.5 rounded-full bg-warning/10 text-warning/80">
+                          🥚 {msg.fromName} 向 {msg.targetName} 丢了一个鸡蛋！
+                        </span>
+                      </div>
+                    ) : (
+                      <div className={`max-w-[85%] ${msg.user_id === currentUserId ? 'items-end' : 'items-start'} flex flex-col gap-0.5`}>
+                        <span className="text-tiny text-muted/60 px-1">
+                          {msg.user_id !== currentUserId && msg.username}
+                          {msg.role === 'spectator' && <span className="ml-1 text-muted/40">👁</span>}
+                        </span>
+						<div className={`px-3 py-1.5 text-tiny leading-relaxed break-words ${msg.user_id === currentUserId ? 'bg-gold/20 text-gold-light rounded-2xl' : 'bg-body-text/5 text-body-text/80 rounded-2xl'}`}>
+                          {msg.text}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                ))}
+                <div ref={bottomRef} />
+              </div>
+
+              {/* 输入框 */}
+              <div className="px-3 py-2.5 border-t border-gold/10 flex gap-2">
+                <Input
+                  type="text"
+                  size="sm"
+                  value={input}
+                  onChange={e => setInput(e.target.value)}
+                  onKeyDown={handleKey}
+                  placeholder={isSpectator ? '旁观者也可以发言' : '说点什么…（回车发送）'}
+                  maxLength={100}
+                />
+                <Button onClick={handleSend} disabled={!input.trim()}
+                  variant="outline" size="sm" className="shrink-0">
+                  发
+                </Button>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        {/* 聊天按钮 — 更大更显眼 */}
+        <motion.button
+          whileHover={{ scale: 1.08 }} whileTap={{ scale: 0.92 }}
+          onClick={() => { setOpen(v => !v); setUnread(0) }}
+          className={`flex items-center gap-2 px-4 py-2.5 rounded-2xl shadow-2xl relative border border-gold/40 backdrop-blur ${open ? 'bg-gold/20' : 'bg-ink-deep/95'}`}>
+          <span className="text-lg">{open ? '✕' : '💬'}</span>
+          {!open && <span className="text-tiny font-medium text-gold">聊天</span>}
+          {unread > 0 && !open && (
+            <motion.div initial={{ scale: 0 }} animate={{ scale: 1 }}
+              className="absolute -top-1.5 -right-1.5">
+              <Badge tone="crimson" className="min-w-5 h-5 justify-center">{unread > 9 ? '9+' : unread}</Badge>
+            </motion.div>
+          )}
+        </motion.button>
+      </div>
+    </>
+  )
+}

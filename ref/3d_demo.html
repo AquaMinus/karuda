@@ -1,0 +1,2197 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>云顶歌留多 - the animation - 3D 交互演示 Demo (v0.2)</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;900&family=Noto+Sans+SC:wght@400;700;900&display=swap" rel="stylesheet">
+  <style>
+    * {
+      box-sizing: border-box;
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-touch-callout: none;
+    }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #090d1a;
+      font-family: 'Noto Sans SC', 'Inter', sans-serif;
+      color: #f1f5f9;
+    }
+    /* Hide native cursor on 3D canvas so custom Hand Cursor + Range Ring shines */
+    #canvas-container {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      touch-action: none;
+      cursor: none;
+    }
+    .glass {
+      background: rgba(13, 19, 36, 0.78);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid rgba(148, 163, 184, 0.22);
+    }
+    .glass-strong {
+      background: rgba(11, 16, 32, 0.92);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border: 1px solid rgba(56, 189, 248, 0.35);
+    }
+    /* Custom Hand Cursor Overlay */
+    #custom-cursor {
+      position: fixed;
+      top: 0;
+      left: 0;
+      pointer-events: none;
+      z-index: 60;
+      transform: translate(-50%, -50%);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      will-change: transform;
+    }
+    #cursor-ring {
+      position: absolute;
+      border-radius: 9999px;
+      border: 2px dashed rgba(34, 211, 238, 0.85);
+      background: radial-gradient(circle, rgba(34, 211, 238, 0.14) 0%, rgba(34, 211, 238, 0.02) 70%, transparent 100%);
+      box-shadow: 0 0 14px rgba(34, 211, 238, 0.35), inset 0 0 12px rgba(34, 211, 238, 0.18);
+      transition: border-color 0.12s ease, background 0.12s ease, transform 0.1s ease;
+    }
+    #cursor-ring.swiping {
+      border: 2.5px solid rgba(251, 191, 36, 0.95);
+      background: radial-gradient(circle, rgba(251, 191, 36, 0.22) 0%, rgba(34, 211, 238, 0.06) 72%, transparent 100%);
+      box-shadow: 0 0 22px rgba(251, 191, 36, 0.65), inset 0 0 16px rgba(251, 191, 36, 0.25);
+    }
+    #cursor-hand-wrap {
+      position: relative;
+      z-index: 2;
+      transition: transform 0.08s ease;
+      filter: drop-shadow(0 3px 6px rgba(0, 0, 0, 0.65));
+    }
+    @keyframes pulseGlow {
+      0%, 100% { box-shadow: 0 0 12px rgba(56, 189, 248, 0.45); }
+      50% { box-shadow: 0 0 24px rgba(251, 191, 36, 0.75); }
+    }
+    .glow-active {
+      animation: pulseGlow 1.6s infinite ease-in-out;
+    }
+    @keyframes popIn {
+      0% { transform: scale(0.82) translateY(10px); opacity: 0; }
+      100% { transform: scale(1) translateY(0); opacity: 1; }
+    }
+    .animate-pop {
+      animation: popIn 0.24s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+    ::-webkit-scrollbar { width: 4px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.3); border-radius: 4px; }
+  </style>
+</head>
+<body>
+  <!-- 3D Three.js Canvas Mount -->
+  <div id="canvas-container"></div>
+
+  <!-- Custom Hand Cursor + Swipe Thickness Range Ring -->
+  <div id="custom-cursor">
+    <div id="cursor-ring" style="width: 96px; height: 96px;"></div>
+    <div id="cursor-hand-wrap">
+      <!-- Open Palm Hand SVG (Ready / Hover) -->
+      <svg id="hand-open-svg" width="38" height="38" viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <path d="M18 24V11C18 9.34 19.34 8 21 8C22.66 8 24 9.34 24 11V21M24 21V9C24 7.34 25.34 6 27 6C28.66 6 30 7.34 30 9V21M30 21V12C30 10.34 31.34 9 33 9C34.66 9 36 10.34 36 12V27C36 34.18 30.18 40 23 40H21C15.48 40 11 35.52 11 30V22C11 20.34 12.34 19 14 19C15.66 19 17 20.34 17 22V25"
+              fill="#f8fafc" stroke="#0f172a" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+        <circle cx="24" cy="29" r="3" fill="#22d3ee" opacity="0.85"/>
+      </svg>
+      <!-- Dynamic Slapping / Sweeping Hand SVG (Active Swipe) -->
+      <svg id="hand-slap-svg" class="hidden" width="44" height="44" viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <path d="M8 22L16 14M6 28L14 24" stroke="#fbbf24" stroke-width="3" stroke-linecap="round"/>
+        <path d="M17 23L22 10C22.7 8.5 24.4 7.8 25.9 8.5C27.4 9.2 28 11 27.3 12.5L23.5 21M23.5 21L28.5 10C29.2 8.5 31 7.8 32.5 8.5C34 9.2 34.6 11 33.9 12.5L29.2 22.5M29.2 22.5L34.5 14C35.3 12.6 37.1 12.2 38.5 13C39.9 13.8 40.3 15.6 39.5 17L32.8 29.5C29.8 35.5 23.2 39 16.8 37.5C12.2 36.4 9.6 31.8 11.2 27.3L14.5 19.5C15.1 18 16.8 17.3 18.3 17.9"
+              fill="#fef08a" stroke="#0f172a" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+    </div>
+  </div>
+
+  <!-- Top Left: Brand & Controls (HUD restores default cursor) -->
+  <div class="hud-zone fixed top-3 left-3 z-20 flex flex-col gap-2 max-w-[62vw] sm:max-w-xs pointer-events-none">
+    <div class="glass rounded-2xl px-3.5 py-2.5 pointer-events-auto shadow-xl cursor-default">
+      <div class="flex items-center gap-2">
+        <span class="inline-block w-2.5 h-2.5 rounded-full bg-cyan-400 shadow-[0_0_8px_#22d3ee]"></span>
+        <h1 class="text-sm sm:text-base font-black tracking-wide bg-gradient-to-r from-cyan-300 via-white to-amber-300 bg-clip-text text-transparent">
+          云顶歌留多 <span class="text-xs font-semibold text-amber-300/90">v0.2</span>
+        </h1>
+      </div>
+      <div class="flex flex-wrap items-center gap-1.5 mt-1.5 text-[11px] text-slate-300">
+        <span id="round-badge" class="px-2 py-0.5 rounded-full bg-cyan-500/20 text-cyan-300 border border-cyan-400/30 font-semibold">第 1 轮</span>
+        <span id="phase-badge" class="px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-400/30 font-semibold">备战摆牌期</span>
+      </div>
+    </div>
+
+    <!-- Demo Feature Toggles -->
+    <div class="glass rounded-2xl p-2.5 pointer-events-auto flex flex-col gap-2 text-xs shadow-lg cursor-default">
+      <label class="flex items-center justify-between gap-2 cursor-pointer">
+        <span class="text-slate-200 font-medium">显示等比手掌碰撞箱 (1.6x牌宽)</span>
+        <input id="toggle-hitbox" type="checkbox" checked class="accent-cyan-400 w-4 h-4 cursor-pointer">
+      </label>
+      <label class="flex items-center justify-between gap-2 cursor-pointer">
+        <span class="text-slate-200 font-medium">曲名辅助提示 (演示用)</span>
+        <input id="toggle-hint" type="checkbox" checked class="accent-amber-400 w-4 h-4 cursor-pointer">
+      </label>
+      <div class="flex items-center gap-1.5 pt-1 border-t border-slate-700/60">
+        <button id="btn-camera" class="flex-1 px-2 py-1.5 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-cyan-300 font-semibold transition text-[11px] border border-slate-600/50 cursor-pointer">
+          视角: 65° 竞技俯角
+        </button>
+        <button id="btn-mute" class="px-2.5 py-1.5 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-amber-300 font-semibold transition text-[11px] border border-slate-600/50 cursor-pointer" title="静音/开启音效">
+          🔊
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Top Center: Music Player & Battle HUD -->
+  <div id="music-hud" class="hud-zone fixed top-3 left-1/2 -translate-x-1/2 z-20 w-[92vw] sm:w-[420px] pointer-events-none hidden">
+    <div class="glass-strong rounded-2xl px-4 py-3 shadow-2xl pointer-events-auto cursor-default">
+      <div class="flex items-center justify-between gap-2 mb-1.5">
+        <div class="flex items-center gap-2">
+          <span id="song-index-badge" class="text-[11px] font-bold px-2 py-0.5 rounded-full bg-indigo-500/30 text-indigo-200 border border-indigo-400/30">曲目 1/3</span>
+          <span id="vs-label" class="text-xs font-bold text-slate-300">VS 绫波千早</span>
+        </div>
+        <span id="song-timer-text" class="text-sm font-black text-amber-300 tabular-nums">10.0s</span>
+      </div>
+
+      <!-- Waveform + Song Cue -->
+      <div class="flex items-center gap-3">
+        <canvas id="waveform-canvas" width="120" height="36" class="rounded-lg bg-slate-900/80 border border-slate-700/60 shrink-0"></canvas>
+        <div class="flex-1 min-w-0">
+          <div id="song-cue-title" class="text-sm sm:text-base font-black text-white truncate">前奏缓冲中...</div>
+          <div id="song-cue-sub" class="text-[11px] text-cyan-300/90 truncate">请准备滑动扫飞目标歌牌！</div>
+        </div>
+      </div>
+
+      <!-- Progress Bar -->
+      <div class="w-full h-1.5 bg-slate-800 rounded-full overflow-hidden mt-2.5">
+        <div id="song-progress-bar" class="h-full bg-gradient-to-r from-cyan-400 via-amber-400 to-rose-500 transition-all duration-75" style="width: 100%"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Center Floating Banner -->
+  <div id="center-banner" class="fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-30 pointer-events-none hidden">
+    <div id="center-banner-inner" class="glass-strong rounded-2xl px-6 py-3.5 text-center shadow-2xl border-2 border-cyan-400/60 animate-pop">
+      <div id="banner-title" class="text-lg sm:text-2xl font-black text-white drop-shadow">命中目标! HIT!</div>
+      <div id="banner-sub" class="text-xs sm:text-sm text-cyan-200 mt-1 font-medium">自阵 -1</div>
+    </div>
+  </div>
+
+  <!-- Scout Mode Top Banner -->
+  <div id="scout-banner" class="hud-zone fixed top-20 left-1/2 -translate-x-1/2 z-30 hidden">
+    <div class="glass-strong rounded-2xl px-5 py-2.5 flex items-center gap-3 border border-amber-400/50 shadow-2xl animate-pop cursor-default">
+      <span class="text-amber-300 font-bold text-sm" id="scout-target-name">正在侦察：五条悟 的阵地</span>
+      <button id="btn-return-self" class="px-3 py-1 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold text-xs transition cursor-pointer">
+        返回己方阵地
+      </button>
+    </div>
+  </div>
+
+  <!-- Right Side: 8-Player TFT Lobby Sidebar -->
+  <div id="sidebar-wrapper" class="hud-zone fixed top-3 right-3 z-20 flex flex-col items-end gap-2 cursor-default">
+    <button id="btn-toggle-sidebar" class="sm:hidden glass rounded-xl px-3 py-1.5 text-xs font-bold text-cyan-300 shadow-lg cursor-pointer">
+      8人战况 ☰
+    </button>
+    <div id="lobby-sidebar" class="hidden sm:flex flex-col glass rounded-2xl p-2.5 w-56 shadow-2xl max-h-[78vh] overflow-y-auto">
+      <div class="flex items-center justify-between px-1 pb-2 mb-1.5 border-b border-slate-700/60">
+        <span class="text-xs font-black text-slate-200 tracking-wide">8人轮转大厅</span>
+        <span class="text-[10px] text-amber-300/90 font-semibold">⚔️ 潜在对手</span>
+      </div>
+      <div id="player-list" class="flex flex-col gap-1.5"></div>
+      <div class="mt-2 pt-2 border-t border-slate-700/60 text-[10px] text-slate-400 leading-relaxed px-1">
+        备战期可<span class="text-emerald-300 font-semibold">点击或拖拽</span>将牌移至任意空位，点击右侧玩家可<span class="text-cyan-300 font-semibold">切屏侦察</span>。
+      </div>
+    </div>
+  </div>
+
+  <!-- Bottom Action Bar -->
+  <div class="hud-zone fixed bottom-3 left-1/2 -translate-x-1/2 z-20 w-[94vw] sm:w-auto max-w-2xl pointer-events-none">
+    <!-- Prep Bar -->
+    <div id="prep-bar" class="glass-strong rounded-2xl px-4 py-3 flex flex-wrap items-center justify-center gap-3 shadow-2xl pointer-events-auto cursor-default">
+      <div class="flex items-center gap-2">
+        <span class="text-xs text-slate-300 font-semibold">备战倒计时</span>
+        <span id="prep-timer" class="text-base font-black text-amber-300 tabular-nums w-8 text-center">15s</span>
+      </div>
+      <div class="flex items-center gap-1 bg-slate-900/80 p-1 rounded-xl border border-slate-700/60 text-[11px]">
+        <span class="px-1.5 text-slate-400">AI:</span>
+        <button data-diff="easy" class="diff-btn px-2 py-1 rounded-lg font-semibold text-slate-300 hover:text-white transition cursor-pointer">轻松</button>
+        <button data-diff="normal" class="diff-btn px-2 py-1 rounded-lg font-semibold bg-cyan-500/25 text-cyan-300 border border-cyan-400/40 transition cursor-pointer">标准</button>
+        <button data-diff="hard" class="diff-btn px-2 py-1 rounded-lg font-semibold text-slate-300 hover:text-white transition cursor-pointer">歌牌大佬</button>
+      </div>
+      <button id="btn-start-battle" class="px-5 py-2 rounded-xl bg-gradient-to-r from-cyan-400 to-blue-500 hover:from-cyan-300 hover:to-blue-400 text-slate-950 font-black text-sm shadow-lg transition transform active:scale-95 glow-active cursor-pointer">
+        立即开战 ⚔️
+      </button>
+    </div>
+
+    <!-- Battle Control Hint Bar -->
+    <div id="battle-hint-bar" class="hidden glass rounded-2xl px-4 py-2 text-center shadow-xl pointer-events-auto cursor-default">
+      <p class="text-[11px] sm:text-xs text-slate-200 font-medium">
+        <span class="text-cyan-300 font-bold">滑动扇飞操作：</span>
+        鼠标左键拖拽 / 触屏划过目标牌，或 PC 端 <kbd class="px-1.5 py-0.5 rounded bg-slate-800 border border-slate-600 text-amber-300 font-bold">按住空格</kbd> + 甩动鼠标直接扫牌！
+      </p>
+    </div>
+  </div>
+
+  <!-- Modal: Reserved Draft Phase (二期预留节点) -->
+  <div id="draft-modal" class="hud-zone fixed inset-0 z-40 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-4 hidden cursor-default">
+    <div class="glass-strong rounded-3xl max-w-md w-full p-6 border-2 border-amber-400/50 shadow-2xl animate-pop text-center">
+      <div class="inline-block px-3 py-1 rounded-full bg-amber-500/20 text-amber-300 text-xs font-bold border border-amber-400/40 mb-3">
+        二期预留节点 · SPECIAL_PHASE
+      </div>
+      <h2 class="text-xl font-black text-white mb-2">阶段选秀 / 公共抢 Buff 歌牌</h2>
+      <p class="text-xs sm:text-sm text-slate-300 leading-relaxed mb-4">
+        参考《云顶之弈》2-4 / 3-4 选秀节奏，每打完 2 轮 1v1 插入一次全场 8 人同屏环节。后续版本将在此实装<span class="text-cyan-300 font-semibold">逆序选秀防滚雪球</span>，落后者优先抢夺战术 Buff 歌牌！
+      </p>
+      <div class="grid grid-cols-3 gap-2 mb-5 text-[11px]">
+        <div class="rounded-xl bg-slate-900/80 p-2.5 border border-cyan-500/30">
+          <div class="text-lg mb-1">🔄</div>
+          <div class="font-bold text-cyan-300">换牌重铸</div>
+          <div class="text-slate-400 mt-0.5">替换冷门盲区</div>
+        </div>
+        <div class="rounded-xl bg-slate-900/80 p-2.5 border border-amber-500/30">
+          <div class="text-lg mb-1">🛡️</div>
+          <div class="font-bold text-amber-300">绝对防御</div>
+          <div class="text-slate-400 mt-0.5">免疫一次误触</div>
+        </div>
+        <div class="rounded-xl bg-slate-900/80 p-2.5 border border-rose-500/30">
+          <div class="text-lg mb-1">⚡</div>
+          <div class="font-bold text-rose-300">暴击送牌</div>
+          <div class="text-slate-400 mt-0.5">攻阵双倍送牌</div>
+        </div>
+      </div>
+      <button id="btn-close-draft" class="w-full py-2.5 rounded-xl bg-gradient-to-r from-amber-400 to-orange-500 hover:from-amber-300 hover:to-orange-400 text-slate-950 font-black text-sm transition cursor-pointer">
+        继续下一轮备战 →
+      </button>
+    </div>
+  </div>
+
+  <!-- Modal: Victory / Game Over Podium -->
+  <div id="gameover-modal" class="hud-zone fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-md flex items-center justify-center p-4 hidden cursor-default">
+    <div class="glass-strong rounded-3xl max-w-lg w-full p-6 border-2 border-cyan-400/50 shadow-2xl animate-pop">
+      <div class="text-center mb-4">
+        <div class="text-4xl mb-1">🏆</div>
+        <h2 id="gameover-title" class="text-2xl font-black bg-gradient-to-r from-amber-300 via-white to-cyan-300 bg-clip-text text-transparent">
+          对局结束！
+        </h2>
+        <p id="gameover-subtitle" class="text-xs sm:text-sm text-slate-300 mt-1">有人率先清空了自阵全部歌牌</p>
+      </div>
+      <div id="podium-list" class="flex flex-col gap-1.5 max-h-60 overflow-y-auto mb-5 pr-1"></div>
+      <button id="btn-restart" class="w-full py-3 rounded-xl bg-gradient-to-r from-cyan-400 to-blue-500 hover:from-cyan-300 hover:to-blue-400 text-slate-950 font-black text-sm shadow-lg transition cursor-pointer">
+        再来一局 🔄
+      </button>
+    </div>
+  </div>
+
+  <script>
+    /**
+     * ============================================================================
+     * 《云顶歌留多 - the animation -》 v0.2 交互手感优化版
+     * 1. Target card launches into the air with Radiant Golden/Cyan Halo on hit
+     * 2. 3x6 (18-slot) spacious grid with Click-to-Empty-Slot & Drag-and-Drop in PREP
+     * 3. Custom Hand Cursor SVG + Dynamic Perspective-Matched 1.6x Swipe Range Ring
+     * ============================================================================
+     */
+
+    // ============================================================================
+    // 1. 64 UNIQUE ANIME SONGS (8 Players x 8 Cards = 64, ZERO Global Duplicates)
+    // ============================================================================
+    const ANIME_SONGS = [
+      { id: 0,  title: "红莲华",          anime: "鬼灭之刃",       c1: "#dc2626", c2: "#7f1d1d", notes: [330, 392, 440, 494, 440, 392, 330, 294] },
+      { id: 1,  title: "残酷天使",        anime: "EVA",           c1: "#7c3aed", c2: "#1e1b4b", notes: [262, 311, 349, 311, 349, 349, 349, 466] },
+      { id: 2,  title: "青鸟",            anime: "火影忍者",       c1: "#0284c7", c2: "#0c4a6e", notes: [392, 440, 494, 587, 523, 494, 440, 392] },
+      { id: 3,  title: "打上花火",        anime: "烟花",           c1: "#4f46e5", c2: "#1e1b4b", notes: [523, 494, 440, 392, 330, 392, 440, 523] },
+      { id: 4,  title: "光るなら",        anime: "四月是你的谎言", c1: "#ec4899", c2: "#831843", notes: [440, 494, 554, 659, 554, 494, 440, 370] },
+      { id: 5,  title: "Unravel",         anime: "东京喰种",       c1: "#991b1b", c2: "#111827", notes: [466, 523, 466, 440, 392, 440, 392, 349] },
+      { id: 6,  title: "Secret Base",     anime: "未闻花名",       c1: "#38bdf8", c2: "#1e3a8a", notes: [330, 392, 440, 440, 392, 330, 294, 330] },
+      { id: 7,  title: "Butter-Fly",      anime: "数码宝贝",       c1: "#f59e0b", c2: "#78350f", notes: [392, 392, 440, 494, 523, 494, 440, 392] },
+      { id: 8,  title: "恋爱循环",        anime: "化物语",         c1: "#f472b6", c2: "#9d174d", notes: [523, 587, 659, 523, 587, 659, 784, 659] },
+      { id: 9,  title: "白金迪斯科",      anime: "伪物语",         c1: "#e879f9", c2: "#701a75", notes: [440, 523, 587, 659, 587, 523, 440, 523] },
+      { id: 10, title: "Only My Railgun", anime: "超电磁炮",       c1: "#f97316", c2: "#7c2d12", notes: [494, 554, 622, 659, 622, 554, 494, 440] },
+      { id: 11, title: "God Knows",       anime: "凉宫春日",       c1: "#eab308", c2: "#713f12", notes: [330, 370, 415, 440, 494, 440, 415, 370] },
+      { id: 12, title: "前前前世",        anime: "你的名字",       c1: "#2563eb", c2: "#172554", notes: [440, 440, 494, 554, 440, 494, 554, 659] },
+      { id: 13, title: "Lemon",           anime: "日系金曲",       c1: "#facc15", c2: "#854d0e", notes: [330, 294, 262, 294, 330, 392, 330, 294] },
+      { id: 14, title: "アイドル",        anime: "我推的孩子",     c1: "#d946ef", c2: "#4a044e", notes: [554, 622, 659, 740, 659, 622, 554, 494] },
+      { id: 15, title: "千本樱",          anime: "Vocaloid",       c1: "#fb7185", c2: "#881337", notes: [294, 330, 349, 440, 392, 349, 330, 294] },
+      { id: 16, title: "鸟之诗",          anime: "AIR",            c1: "#0ea5e9", c2: "#0369a1", notes: [523, 587, 659, 784, 659, 587, 523, 440] },
+      { id: 17, title: "群青",            anime: "蓝色时期",       c1: "#3b82f6", c2: "#1d4ed8", notes: [392, 440, 523, 587, 523, 440, 392, 330] },
+      { id: 18, title: "回回奇谭",        anime: "咒术回战",       c1: "#0f766e", c2: "#134e4a", notes: [311, 349, 392, 466, 392, 349, 311, 262] },
+      { id: 19, title: "怪物",            anime: "动物狂想曲",     c1: "#be123c", c2: "#4c0519", notes: [370, 415, 440, 494, 440, 415, 370, 330] },
+      { id: 20, title: "红莲的弓矢",      anime: "进击的巨人",     c1: "#b91c1c", c2: "#450a0a", notes: [294, 294, 349, 440, 466, 440, 392, 349] },
+      { id: 21, title: "Crossing Field",  anime: "刀剑神域",       c1: "#1d4ed8", c2: "#0f172a", notes: [440, 494, 523, 587, 659, 587, 523, 494] },
+      { id: 22, title: "Peace Sign",      anime: "我的英雄学院",   c1: "#16a34a", c2: "#14532d", notes: [392, 440, 494, 523, 587, 523, 494, 440] },
+      { id: 23, title: "勇者",            anime: "葬送的芙莉莲",   c1: "#6366f1", c2: "#312e81", notes: [494, 554, 659, 740, 659, 554, 494, 440] },
+      { id: 24, title: "青春情结",        anime: "孤独摇滚",       c1: "#ec4899", c2: "#500724", notes: [330, 392, 440, 494, 523, 494, 440, 392] },
+      { id: 25, title: "KICK BACK",       anime: "电锯人",         c1: "#ea580c", c2: "#431407", notes: [277, 330, 370, 415, 370, 330, 277, 247] },
+      { id: 26, title: "新世界",          anime: "海贼王 RED",     c1: "#e11d48", c2: "#4c0519", notes: [523, 659, 784, 659, 587, 523, 440, 523] },
+      { id: 27, title: "直到世界尽头",    anime: "灌篮高手",       c1: "#ef4444", c2: "#7f1d1d", notes: [349, 392, 440, 466, 440, 392, 349, 330] },
+      { id: 28, title: "微笑的爆弹",      anime: "幽游白书",       c1: "#10b981", c2: "#064e3b", notes: [392, 440, 523, 587, 659, 587, 523, 440] },
+      { id: 29, title: "Catch You",       anime: "魔卡少女樱",     c1: "#f43f5e", c2: "#881337", notes: [523, 587, 659, 587, 523, 440, 494, 523] },
+      { id: 30, title: "团子大家族",      anime: "CLANNAD",        c1: "#f59e0b", c2: "#92400e", notes: [392, 440, 494, 392, 440, 494, 587, 523] },
+      { id: 31, title: "My Soul",         anime: "Angel Beats!",   c1: "#06b6d4", c2: "#164e63", notes: [440, 523, 587, 659, 587, 523, 494, 440] },
+      { id: 32, title: "コネクト",        anime: "魔法少女小圆",   c1: "#f472b6", c2: "#831843", notes: [494, 554, 622, 659, 740, 659, 622, 554] },
+      { id: 33, title: "Hacking Gate",    anime: "命运石之门",     c1: "#475569", c2: "#0f172a", notes: [311, 349, 392, 440, 392, 349, 311, 294] },
+      { id: 34, title: "COLORS",          anime: "反叛的鲁路修",   c1: "#9333ea", c2: "#3b0764", notes: [440, 494, 554, 587, 659, 587, 554, 494] },
+      { id: 35, title: "again",           anime: "钢之炼金术师",   c1: "#b45309", c2: "#451a03", notes: [370, 415, 494, 554, 494, 415, 370, 330] },
+      { id: 36, title: "シルエット",      anime: "火影忍者",       c1: "#f97316", c2: "#9a3412", notes: [392, 440, 494, 587, 659, 587, 494, 440] },
+      { id: 37, title: "インフェルノ",    anime: "炎炎消防队",     c1: "#dc2626", c2: "#991b1b", notes: [466, 523, 587, 622, 587, 523, 466, 440] },
+      { id: 38, title: "Cry Baby",        anime: "东京复仇者",     c1: "#64748b", c2: "#1e293b", notes: [330, 370, 415, 494, 440, 415, 370, 330] },
+      { id: 39, title: "ミックスナッツ",  anime: "间谍过家家",     c1: "#10b981", c2: "#065f46", notes: [440, 523, 587, 659, 784, 659, 587, 523] },
+      { id: 40, title: "青之栖息处",      anime: "咒术回战",       c1: "#0284c7", c2: "#075985", notes: [392, 494, 587, 659, 587, 494, 440, 392] },
+      { id: 41, title: "Bling-Bang",      anime: "物理魔法使",     c1: "#eab308", c2: "#422006", notes: [330, 330, 392, 440, 330, 330, 494, 440] },
+      { id: 42, title: "晴る",            anime: "葬送的芙莉莲",   c1: "#38bdf8", c2: "#0369a1", notes: [440, 494, 554, 659, 740, 659, 554, 494] },
+      { id: 43, title: "Sugar Song",      anime: "血界战线",       c1: "#f59e0b", c2: "#78350f", notes: [523, 587, 659, 523, 659, 784, 659, 587] },
+      { id: 44, title: "君の知らない",    anime: "化物语 ED",      c1: "#6366f1", c2: "#1e1b4b", notes: [494, 554, 659, 622, 554, 494, 440, 494] },
+      { id: 45, title: "Tank!",           anime: "星际牛仔",       c1: "#0d9488", c2: "#134e4a", notes: [349, 392, 440, 523, 440, 392, 349, 294] },
+      { id: 46, title: "空色デイズ",      anime: "天元突破",       c1: "#ef4444", c2: "#991b1b", notes: [440, 494, 554, 659, 554, 494, 440, 392] },
+      { id: 47, title: "花に亡霊",        anime: "想哭的我",       c1: "#14b8a6", c2: "#115e59", notes: [392, 440, 523, 494, 440, 392, 330, 392] },
+      { id: 48, title: "炎",              anime: "无限列车篇",     c1: "#ea580c", c2: "#7c2d12", notes: [330, 392, 440, 523, 494, 440, 392, 330] },
+      { id: 49, title: "残响散歌",        anime: "鬼灭游郭篇",     c1: "#be123c", c2: "#4c0519", notes: [440, 494, 554, 622, 659, 554, 494, 440] },
+      { id: 50, title: "星座になれたら",  anime: "孤独摇滚",       c1: "#f43f5e", c2: "#881337", notes: [392, 440, 494, 587, 523, 494, 440, 392] },
+      { id: 51, title: "祝福",            anime: "水星的魔女",     c1: "#2563eb", c2: "#1e3a8a", notes: [523, 587, 659, 740, 659, 587, 523, 494] },
+      { id: 52, title: "悪魔の子",        anime: "进击的巨人",     c1: "#475569", c2: "#0f172a", notes: [294, 330, 349, 392, 349, 330, 294, 262] },
+      { id: 53, title: "SPECIALZ",        anime: "咒术回战 涩谷",  c1: "#7e22ce", c2: "#2e1065", notes: [311, 349, 370, 415, 370, 349, 311, 277] },
+      { id: 54, title: "オトノケ",        anime: "胆大党",         c1: "#059669", c2: "#064e3b", notes: [392, 392, 466, 523, 466, 392, 349, 392] },
+      { id: 55, title: "夜に駆ける",      anime: "YOASOBI",        c1: "#e11d48", c2: "#881337", notes: [466, 523, 587, 622, 587, 523, 466, 440] },
+      { id: 56, title: "Sparkle",         anime: "你的名字",       c1: "#0284c7", c2: "#0c4a6e", notes: [440, 494, 554, 659, 740, 659, 554, 494] },
+      { id: 57, title: "爱にできること",  anime: "天气之子",       c1: "#38bdf8", c2: "#0369a1", notes: [392, 440, 494, 523, 587, 523, 494, 440] },
+      { id: 58, title: "すずめ",          anime: "铃芽之旅",       c1: "#6366f1", c2: "#1e1b4b", notes: [330, 370, 415, 440, 415, 370, 330, 294] },
+      { id: 59, title: "Mela!",           anime: "绿黄色社会",     c1: "#f59e0b", c2: "#92400e", notes: [494, 554, 622, 659, 622, 554, 494, 440] },
+      { id: 60, title: "花になって",      anime: "药屋少女的呢喃", c1: "#16a34a", c2: "#14532d", notes: [440, 523, 587, 659, 587, 523, 440, 392] },
+      { id: 61, title: "メフィスト",      anime: "我推的孩子 ED",  c1: "#9333ea", c2: "#3b0764", notes: [349, 392, 440, 494, 440, 392, 349, 311] },
+      { id: 62, title: "絆ノ奇跡",        anime: "鬼灭锻刀村",     c1: "#dc2626", c2: "#7f1d1d", notes: [392, 440, 494, 554, 587, 554, 494, 440] },
+      { id: 63, title: "廻廻奇譚",        anime: "Eve 经典",       c1: "#0f766e", c2: "#115e59", notes: [330, 392, 440, 494, 440, 392, 330, 294] }
+    ];
+
+    const BOT_PROFILES = [
+      { id: 1, name: "绫波千早", avatar: "🎴", color: "#38bdf8" },
+      { id: 2, name: "绵谷新",   avatar: "👓", color: "#818cf8" },
+      { id: 3, name: "五条悟",   avatar: "⚡", color: "#c084fc" },
+      { id: 4, name: "波奇酱",   avatar: "🎸", color: "#f472b6" },
+      { id: 5, name: "芙莉莲",   avatar: "🪄", color: "#34d399" },
+      { id: 6, name: "鲁路修",   avatar: "♟️", color: "#fb7185" },
+      { id: 7, name: "阿尼亚",   avatar: "🥜", color: "#fbbf24" }
+    ];
+
+    // ============================================================================
+    // 2. WEB AUDIO API SYNTHESIZER (Melodies + Crisp SFX)
+    // ============================================================================
+    class AudioEngine {
+      constructor() {
+        this.ctx = null;
+        this.muted = false;
+        this.melodyTimer = null;
+        this.isPlayingMelody = false;
+        this.analyser = null;
+        this.dataArray = null;
+      }
+
+      init() {
+        if (!this.ctx) {
+          const AudioCtx = window.AudioContext || window.webkitAudioContext;
+          this.ctx = new AudioCtx();
+          this.analyser = this.ctx.createAnalyser();
+          this.analyser.fftSize = 64;
+          this.dataArray = new Uint8Array(this.analyser.frequencyBinCount);
+          this.analyser.connect(this.ctx.destination);
+        }
+        if (this.ctx.state === 'suspended') this.ctx.resume();
+      }
+
+      toggleMute() {
+        this.muted = !this.muted;
+        if (this.muted) this.stopMelody();
+        return this.muted;
+      }
+
+      playMelody(song) {
+        this.stopMelody();
+        if (this.muted) return;
+        this.init();
+        this.isPlayingMelody = true;
+        let step = 0;
+        const notes = song.notes;
+
+        const playNext = () => {
+          if (!this.isPlayingMelody || this.muted) return;
+          const now = this.ctx.currentTime;
+          const freq = notes[step % notes.length];
+
+          const osc = this.ctx.createOscillator();
+          const gain = this.ctx.createGain();
+          osc.type = 'triangle';
+          osc.frequency.setValueAtTime(freq, now);
+          gain.gain.setValueAtTime(0.001, now);
+          gain.gain.exponentialRampToValueAtTime(0.14, now + 0.03);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.34);
+          osc.connect(gain);
+          gain.connect(this.analyser);
+          osc.start(now);
+          osc.stop(now + 0.36);
+
+          if (step % 2 === 0) {
+            const bass = this.ctx.createOscillator();
+            const bGain = this.ctx.createGain();
+            bass.type = 'sine';
+            bass.frequency.setValueAtTime(freq / 2, now);
+            bGain.gain.setValueAtTime(0.001, now);
+            bGain.gain.exponentialRampToValueAtTime(0.1, now + 0.02);
+            bGain.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
+            bass.connect(bGain);
+            bGain.connect(this.analyser);
+            bass.start(now);
+            bass.stop(now + 0.3);
+          }
+          step++;
+          this.melodyTimer = setTimeout(playNext, 340);
+        };
+        playNext();
+      }
+
+      stopMelody() {
+        this.isPlayingMelody = false;
+        if (this.melodyTimer) {
+          clearTimeout(this.melodyTimer);
+          this.melodyTimer = null;
+        }
+      }
+
+      playSlap() {
+        if (this.muted) return;
+        this.init();
+        const now = this.ctx.currentTime;
+        const bufferSize = this.ctx.sampleRate * 0.15;
+        const buffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
+        const data = buffer.getChannelData(0);
+        for (let i = 0; i < bufferSize; i++) {
+          data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (bufferSize * 0.24));
+        }
+        const noise = this.ctx.createBufferSource();
+        noise.buffer = buffer;
+
+        const filter = this.ctx.createBiquadFilter();
+        filter.type = 'bandpass';
+        filter.frequency.setValueAtTime(1450, now);
+        filter.Q.setValueAtTime(1.1, now);
+
+        const gain = this.ctx.createGain();
+        gain.gain.setValueAtTime(0.48, now);
+        gain.gain.exponentialRampToValueAtTime(0.01, now + 0.15);
+
+        noise.connect(filter);
+        filter.connect(gain);
+        gain.connect(this.ctx.destination);
+        noise.start(now);
+
+        const osc = this.ctx.createOscillator();
+        const oGain = this.ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(190, now);
+        osc.frequency.exponentialRampToValueAtTime(42, now + 0.13);
+        oGain.gain.setValueAtTime(0.38, now);
+        oGain.gain.exponentialRampToValueAtTime(0.001, now + 0.13);
+        osc.connect(oGain);
+        oGain.connect(this.ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.14);
+      }
+
+      playChime() {
+        if (this.muted) return;
+        this.init();
+        const now = this.ctx.currentTime;
+        [523.25, 659.25, 783.99, 1046.5].forEach((freq, idx) => {
+          const osc = this.ctx.createOscillator();
+          const gain = this.ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(freq, now + idx * 0.055);
+          gain.gain.setValueAtTime(0.001, now + idx * 0.055);
+          gain.gain.exponentialRampToValueAtTime(0.15, now + idx * 0.055 + 0.02);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.055 + 0.36);
+          osc.connect(gain);
+          gain.connect(this.ctx.destination);
+          osc.start(now + idx * 0.055);
+          osc.stop(now + idx * 0.055 + 0.38);
+        });
+      }
+
+      playFoul() {
+        if (this.muted) return;
+        this.init();
+        const now = this.ctx.currentTime;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(165, now);
+        osc.frequency.linearRampToValueAtTime(105, now + 0.3);
+        gain.gain.setValueAtTime(0.22, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.32);
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.33);
+      }
+
+      playSnap() {
+        if (this.muted) return;
+        this.init();
+        const now = this.ctx.currentTime;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(620, now);
+        osc.frequency.exponentialRampToValueAtTime(1020, now + 0.07);
+        gain.gain.setValueAtTime(0.1, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.08);
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.09);
+      }
+    }
+
+    const audio = new AudioEngine();
+
+    // ============================================================================
+    // 3. PROCEDURAL TEXTURES (Tatami Board & High-DPI Karuta Cards)
+    // ============================================================================
+    function createTatamiTexture() {
+      const c = document.createElement('canvas');
+      c.width = 512;
+      c.height = 512;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#c8b88a';
+      ctx.fillRect(0, 0, 512, 512);
+      for (let y = 0; y < 512; y += 3) {
+        ctx.fillStyle = (y % 6 === 0) ? 'rgba(130, 115, 70, 0.16)' : 'rgba(255, 248, 220, 0.14)';
+        ctx.fillRect(0, y, 512, 1.5);
+      }
+      for (let x = 0; x < 512; x += 16) {
+        ctx.fillStyle = 'rgba(100, 88, 50, 0.05)';
+        ctx.fillRect(x, 0, 2, 512);
+      }
+      const grad = ctx.createRadialGradient(256, 256, 80, 256, 256, 360);
+      grad.addColorStop(0, 'rgba(255,255,255,0.06)');
+      grad.addColorStop(1, 'rgba(30,20,10,0.28)');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, 512, 512);
+
+      const tex = new THREE.CanvasTexture(c);
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.RepeatWrapping;
+      tex.repeat.set(2, 2);
+      return tex;
+    }
+
+    const cardTextureCache = new Map();
+    function getCardTexture(song, isEnemy = false) {
+      const key = `${song.id}_${isEnemy ? 'E' : 'S'}`;
+      if (cardTextureCache.has(key)) return cardTextureCache.get(key);
+
+      const c = document.createElement('canvas');
+      c.width = 256;
+      c.height = 358;
+      const ctx = c.getContext('2d');
+
+      ctx.fillStyle = '#faf6ee';
+      ctx.fillRect(0, 0, 256, 358);
+
+      ctx.strokeStyle = isEnemy ? '#f43f5e' : '#0ea5e9';
+      ctx.lineWidth = 8;
+      ctx.strokeRect(10, 10, 236, 338);
+
+      const grad = ctx.createLinearGradient(16, 16, 240, 230);
+      grad.addColorStop(0, song.c1);
+      grad.addColorStop(1, song.c2);
+      ctx.fillStyle = grad;
+      ctx.fillRect(16, 16, 224, 206);
+
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.14)';
+      ctx.beginPath();
+      ctx.arc(195, 65, 48, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(55, 185, 36, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = 'rgba(255,255,255,0.88)';
+      ctx.font = 'bold 54px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('♪', 128, 112);
+
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.52)';
+      ctx.fillRect(24, 182, 208, 30);
+      ctx.fillStyle = '#fde68a';
+      ctx.font = 'bold 16px "Noto Sans SC", sans-serif';
+      ctx.fillText(song.anime.slice(0, 11), 128, 198);
+
+      ctx.fillStyle = '#1e293b';
+      const title = song.title;
+      const fontSize = title.length > 8 ? 21 : (title.length > 5 ? 25 : 31);
+      ctx.font = `900 ${fontSize}px "Noto Sans SC", sans-serif`;
+      ctx.fillText(title.slice(0, 11), 128, 272);
+
+      ctx.fillStyle = isEnemy ? '#e11d48' : '#0284c7';
+      ctx.font = 'bold 13px sans-serif';
+      ctx.fillText(isEnemy ? '敌阵 · KARUTA' : '自阵 · KARUTA', 128, 322);
+
+      const tex = new THREE.CanvasTexture(c);
+      tex.anisotropy = 4;
+      cardTextureCache.set(key, tex);
+      return tex;
+    }
+
+    // ============================================================================
+    // 4. THREE.JS 3D SCENE, 3x6 GRID (18 SLOTS), RING & RIBBON TRAIL
+    // ============================================================================
+    const CARD_W = 0.88;
+    const CARD_H = CARD_W * (7.3 / 5.2); // Exact 5.2 : 7.3 Karuta aspect ratio (~1.235)
+    const CARD_T = 0.055;
+    const PALM_W = 1.6 * CARD_W; // Strictly 1.6x card width
+    const PALM_R = PALM_W / 2;   // Radius of swipe range ring
+    const CENTER_GAP = 0.9 * CARD_H;
+
+    const GRID_COLS = 6;
+    const GRID_ROWS = 3;
+    const TOTAL_SLOTS = GRID_COLS * GRID_ROWS; // 18 slots per side
+
+    function getSlotPosition(zone, slotIndex) {
+      const col = slotIndex % GRID_COLS;
+      const row = Math.floor(slotIndex / GRID_COLS);
+      const xSpacing = 1.15;
+      const zSpacing = 1.42;
+      const x = (col - (GRID_COLS - 1) / 2) * xSpacing;
+      let z;
+      if (zone === 'self') {
+        z = (CENTER_GAP / 2) + (CARD_H / 2) + row * zSpacing;
+      } else {
+        z = -((CENTER_GAP / 2) + (CARD_H / 2) + row * zSpacing);
+      }
+      return new THREE.Vector3(x, CARD_T / 2 + 0.01, z);
+    }
+
+    const container = document.getElementById('canvas-container');
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x090d1a);
+    scene.fog = new THREE.FogExp2(0x090d1a, 0.02);
+
+    const camera = new THREE.PerspectiveCamera(44, window.innerWidth / window.innerHeight, 0.1, 100);
+    let cameraMode = 'arena';
+    const camTargetPos = new THREE.Vector3(0, 12.6, 6.2);
+    camera.position.copy(camTargetPos);
+    camera.lookAt(0, 0, 0.25);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    container.appendChild(renderer.domElement);
+
+    // Lighting
+    scene.add(new THREE.AmbientLight(0xdbeafe, 0.68));
+    const dirLight = new THREE.DirectionalLight(0xfffbeb, 0.95);
+    dirLight.position.set(5, 16, 7);
+    dirLight.castShadow = true;
+    dirLight.shadow.mapSize.width = 1024;
+    dirLight.shadow.mapSize.height = 1024;
+    dirLight.shadow.camera.left = -9;
+    dirLight.shadow.camera.right = 9;
+    dirLight.shadow.camera.top = 9;
+    dirLight.shadow.camera.bottom = -9;
+    scene.add(dirLight);
+
+    const cyanRim = new THREE.PointLight(0x22d3ee, 0.6, 22);
+    cyanRim.position.set(-8, 6, 7);
+    scene.add(cyanRim);
+
+    const goldRim = new THREE.PointLight(0xfbbf24, 0.5, 22);
+    goldRim.position.set(8, 6, -7);
+    scene.add(goldRim);
+
+    // Tatami Table (Spacious for 3x6 grids)
+    const tableGroup = new THREE.Group();
+    scene.add(tableGroup);
+
+    const tatamiMesh = new THREE.Mesh(
+      new THREE.BoxGeometry(8.6, 0.3, 10.6),
+      new THREE.MeshStandardMaterial({ map: createTatamiTexture(), roughness: 0.85, metalness: 0.05 })
+    );
+    tatamiMesh.position.y = -0.15;
+    tatamiMesh.receiveShadow = true;
+    tableGroup.add(tatamiMesh);
+
+    const frameMesh = new THREE.Mesh(
+      new THREE.BoxGeometry(9.2, 0.38, 11.2),
+      new THREE.MeshStandardMaterial({ color: 0x1e130c, roughness: 0.3, metalness: 0.2 })
+    );
+    frameMesh.position.y = -0.22;
+    frameMesh.receiveShadow = true;
+    tableGroup.add(frameMesh);
+
+    const trimMesh = new THREE.Mesh(
+      new THREE.BoxGeometry(9.34, 0.08, 11.34),
+      new THREE.MeshBasicMaterial({ color: 0x22d3ee, transparent: true, opacity: 0.42 })
+    );
+    trimMesh.position.y = -0.35;
+    tableGroup.add(trimMesh);
+
+    // Neutral Center Buffer Line (0.9x card height)
+    const centerLineMesh = new THREE.Mesh(
+      new THREE.PlaneGeometry(8.0, CENTER_GAP * 0.65),
+      new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.13, side: THREE.DoubleSide })
+    );
+    centerLineMesh.rotation.x = -Math.PI / 2;
+    centerLineMesh.position.y = 0.006;
+    tableGroup.add(centerLineMesh);
+
+    const dividerLine = new THREE.Mesh(
+      new THREE.PlaneGeometry(8.0, 0.05),
+      new THREE.MeshBasicMaterial({ color: 0xfbbf24, transparent: true, opacity: 0.78 })
+    );
+    dividerLine.rotation.x = -Math.PI / 2;
+    dividerLine.position.y = 0.008;
+    tableGroup.add(dividerLine);
+
+    // Interactive 18-Slot Grid Frames (Self & Enemy)
+    const selfSlotMeshes = [];
+    const slotPlaneGeo = new THREE.PlaneGeometry(CARD_W * 1.04, CARD_H * 1.04);
+    const slotEdgesGeo = new THREE.EdgesGeometry(slotPlaneGeo);
+
+    ['self', 'enemy'].forEach(zone => {
+      for (let i = 0; i < TOTAL_SLOTS; i++) {
+        const pos = getSlotPosition(zone, i);
+        const edgeMat = new THREE.LineBasicMaterial({
+          color: zone === 'self' ? 0x38bdf8 : 0xf43f5e,
+          transparent: true,
+          opacity: zone === 'self' ? 0.26 : 0.18
+        });
+        const line = new THREE.LineSegments(slotEdgesGeo, edgeMat);
+        line.rotation.x = -Math.PI / 2;
+        line.position.set(pos.x, 0.006, pos.z);
+        tableGroup.add(line);
+
+        if (zone === 'self') {
+          const fillMat = new THREE.MeshBasicMaterial({
+            color: 0x10b981,
+            transparent: true,
+            opacity: 0.0,
+            side: THREE.DoubleSide
+          });
+          const hitPlane = new THREE.Mesh(slotPlaneGeo, fillMat);
+          hitPlane.rotation.x = -Math.PI / 2;
+          hitPlane.position.set(pos.x, 0.005, pos.z);
+          hitPlane.userData = { slotIndex: i };
+          tableGroup.add(hitPlane);
+          selfSlotMeshes.push({ slotIndex: i, hitPlane, edgeLine: line, fillMat, edgeMat });
+        }
+      }
+    });
+
+    const tablePlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+
+    // 3D Projected Swipe Range Ring on Tatami (Exact diameter = 1.6 * CARD_W)
+    const tableRingGroup = new THREE.Group();
+    const ringGeo = new THREE.RingGeometry(PALM_R - 0.05, PALM_R, 48);
+    const ringMat = new THREE.MeshBasicMaterial({
+      color: 0x22d3ee,
+      transparent: true,
+      opacity: 0.72,
+      side: THREE.DoubleSide
+    });
+    const tableRingMesh = new THREE.Mesh(ringGeo, ringMat);
+    tableRingMesh.rotation.x = -Math.PI / 2;
+    tableRingGroup.add(tableRingMesh);
+
+    const innerDiskMat = new THREE.MeshBasicMaterial({
+      color: 0x22d3ee,
+      transparent: true,
+      opacity: 0.12,
+      side: THREE.DoubleSide
+    });
+    const innerDisk = new THREE.Mesh(new THREE.CircleGeometry(PALM_R - 0.05, 48), innerDiskMat);
+    innerDisk.rotation.x = -Math.PI / 2;
+    tableRingGroup.add(innerDisk);
+    tableRingGroup.position.y = 0.025;
+    tableRingGroup.visible = false;
+    scene.add(tableRingGroup);
+
+    // 3D Translucent Palm Collider Box (1.6x card width)
+    const palmGroup = new THREE.Group();
+    const palmBoxGeo = new THREE.BoxGeometry(PALM_W, 0.12, PALM_W * 0.72);
+    palmGroup.add(new THREE.Mesh(palmBoxGeo, new THREE.MeshBasicMaterial({ color: 0x22d3ee, transparent: true, opacity: 0.28 })));
+    palmGroup.add(new THREE.LineSegments(new THREE.EdgesGeometry(palmBoxGeo), new THREE.LineBasicMaterial({ color: 0x67e8f9, transparent: true, opacity: 0.85 })));
+    palmGroup.visible = false;
+    scene.add(palmGroup);
+
+    // AI Red Palm Visualizer
+    const aiPalmGroup = new THREE.Group();
+    aiPalmGroup.add(new THREE.Mesh(palmBoxGeo, new THREE.MeshBasicMaterial({ color: 0xf43f5e, transparent: true, opacity: 0.45 })));
+    aiPalmGroup.add(new THREE.LineSegments(new THREE.EdgesGeometry(palmBoxGeo), new THREE.LineBasicMaterial({ color: 0xfda4af })));
+    aiPalmGroup.visible = false;
+    scene.add(aiPalmGroup);
+
+    // 3D Translucent Glowing Ribbon Trail (Width matches 1.6x card width!)
+    const MAX_RIBBON_PTS = 20;
+    const ribbonPoints = [];
+    const ribbonGeo = new THREE.BufferGeometry();
+    const ribbonVerts = new Float32Array((MAX_RIBBON_PTS - 1) * 6 * 3);
+    ribbonGeo.setAttribute('position', new THREE.BufferAttribute(ribbonVerts, 3));
+    const ribbonMat = new THREE.MeshBasicMaterial({
+      color: 0x38bdf8,
+      transparent: true,
+      opacity: 0.38,
+      side: THREE.DoubleSide,
+      depthWrite: false
+    });
+    const ribbonMesh = new THREE.Mesh(ribbonGeo, ribbonMat);
+    ribbonMesh.frustumCulled = false;
+    ribbonMesh.visible = false;
+    scene.add(ribbonMesh);
+
+    function updateRibbonGeometry() {
+      if (ribbonPoints.length < 2) {
+        ribbonMesh.visible = false;
+        return;
+      }
+      ribbonMesh.visible = true;
+      const posArr = ribbonGeo.attributes.position.array;
+      let ptr = 0;
+      const halfWidth = PALM_R;
+      for (let i = 0; i < ribbonPoints.length - 1; i++) {
+        const p0 = ribbonPoints[i];
+        const p1 = ribbonPoints[i + 1];
+        const dx = p1.x - p0.x;
+        const dz = p1.z - p0.z;
+        const len = Math.hypot(dx, dz) || 1;
+        // Perpendicular in XZ plane
+        const nx = (-dz / len) * halfWidth;
+        const nz = (dx / len) * halfWidth;
+
+        // Taper tail slightly
+        const t0 = i / (ribbonPoints.length - 1);
+        const t1 = (i + 1) / (ribbonPoints.length - 1);
+        const w0 = 0.45 + 0.55 * t0;
+        const w1 = 0.45 + 0.55 * t1;
+
+        const a = [p0.x - nx * w0, 0.03, p0.z - nz * w0];
+        const b = [p0.x + nx * w0, 0.03, p0.z + nz * w0];
+        const c = [p1.x - nx * w1, 0.03, p1.z - nz * w1];
+        const d = [p1.x + nx * w1, 0.03, p1.z + nz * w1];
+
+        // Tri 1: a, b, c | Tri 2: b, d, c
+        posArr.set([...a, ...b, ...c, ...b, ...d, ...c], ptr);
+        ptr += 18;
+      }
+      ribbonGeo.setDrawRange(0, (ribbonPoints.length - 1) * 6);
+      ribbonGeo.attributes.position.needsUpdate = true;
+    }
+
+    // 3D Burst Particles
+    const particles = [];
+    const particleGeo = new THREE.BoxGeometry(0.12, 0.12, 0.12);
+    function spawnBurst(pos, colorHex = 0xfbbf24, count = 26) {
+      for (let i = 0; i < count; i++) {
+        const mat = new THREE.MeshBasicMaterial({ color: colorHex, transparent: true, opacity: 1 });
+        const m = new THREE.Mesh(particleGeo, mat);
+        m.position.copy(pos);
+        m.position.y += 0.2;
+        const angle = Math.random() * Math.PI * 2;
+        const spd = 2.8 + Math.random() * 5.8;
+        scene.add(m);
+        particles.push({
+          mesh: m,
+          vel: new THREE.Vector3(Math.cos(angle) * spd, 4.0 + Math.random() * 5.2, Math.sin(angle) * spd),
+          life: 0.6 + Math.random() * 0.4,
+          maxLife: 1.0
+        });
+      }
+    }
+
+    // Card 3D Mesh Factory (with Golden/Cyan Radiant Halo Mesh for Hit Launch!)
+    const cardGeo = new THREE.BoxGeometry(CARD_W, CARD_T, CARD_H);
+    const haloGeo = new THREE.BoxGeometry(CARD_W * 1.18, CARD_T * 1.4, CARD_H * 1.15);
+
+    function createCard3D(song, zone, slotIndex) {
+      const sideMat = new THREE.MeshStandardMaterial({ color: 0xf5efe6, roughness: 0.5, transparent: true, opacity: 1 });
+      const backMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.6, transparent: true, opacity: 1 });
+      const topMat = new THREE.MeshStandardMaterial({
+        map: getCardTexture(song, zone === 'enemy'),
+        roughness: 0.35,
+        metalness: 0.05,
+        emissive: new THREE.Color(0x000000),
+        emissiveIntensity: 0,
+        transparent: true,
+        opacity: 1
+      });
+      const mats = [sideMat, sideMat, topMat, backMat, sideMat, sideMat];
+      const mesh = new THREE.Mesh(cardGeo, mats);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+
+      const pos = getSlotPosition(zone, slotIndex);
+      mesh.position.copy(pos);
+
+      // Selection / Send-Card Highlight Ring
+      const hl = new THREE.Mesh(
+        new THREE.PlaneGeometry(CARD_W * 1.14, CARD_H * 1.14),
+        new THREE.MeshBasicMaterial({ color: 0x22d3ee, transparent: true, opacity: 0, side: THREE.DoubleSide })
+      );
+      hl.rotation.x = -Math.PI / 2;
+      hl.position.y = -0.02;
+      mesh.add(hl);
+
+      // Radiant Emissive Halo (Activated when Target Card is HIT and launched!)
+      const haloMat = new THREE.MeshBasicMaterial({
+        color: 0xfbbf24,
+        transparent: true,
+        opacity: 0,
+        side: THREE.DoubleSide
+      });
+      const haloMesh = new THREE.Mesh(haloGeo, haloMat);
+      haloMesh.visible = false;
+      mesh.add(haloMesh);
+
+      scene.add(mesh);
+      return {
+        song,
+        zone,
+        slotIndex,
+        mesh,
+        mats,
+        topMat,
+        highlightMesh: hl,
+        haloMesh,
+        haloMat,
+        homePos: pos.clone(),
+        vel: new THREE.Vector3(),
+        angVel: new THREE.Vector3(),
+        state: 'idle', // 'idle' | 'scattered' | 'resetting' | 'flying_arc' | 'eliminated_flying' | 'removed'
+        fadeTimer: 0,
+        arcProgress: 0,
+        arcStart: new THREE.Vector3(),
+        arcEnd: new THREE.Vector3()
+      };
+    }
+
+    // ============================================================================
+    // 5. GAME STATE & TFT 8-PLAYER ROTATION ENGINE
+    // ============================================================================
+    const state = {
+      players: [],
+      round: 1,
+      phase: 'PREP', // 'PREP' | 'BATTLE' | 'RESOLVING' | 'SEND_CARD' | 'DRAFT' | 'GAMEOVER'
+      difficulty: 'normal',
+      showHitbox: true,
+      showHint: true,
+      scoutPlayerId: null,
+      currentOpponentId: 1,
+      potentialOpponents: [],
+      prepTimeLeft: 15,
+      prepTimerId: null,
+      roundSongs: [],
+      songIdx: 0,
+      currentSong: null,
+      songTimeLeft: 10,
+      aiTimeoutId: null,
+      boardCards: [],
+      selectedPrepCard: null,
+      draggingPrepCard: null,
+      prepDragStartPt: new THREE.Vector3(),
+      prepDidDrag: false,
+      hitStopTimer: 0
+    };
+
+    function shuffle(arr) {
+      const a = [...arr];
+      for (let i = a.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [a[i], a[j]] = [a[j], a[i]];
+      }
+      return a;
+    }
+
+    // Initial 8-card formation: 4 on left wing, 4 on right wing (leaves a natural center corridor!)
+    const INITIAL_SLOTS = [0, 1, 4, 5, 6, 7, 10, 11];
+
+    function initGame() {
+      audio.stopMelody();
+      clearTimeout(state.aiTimeoutId);
+      clearInterval(state.prepTimerId);
+
+      const deck = shuffle(ANIME_SONGS);
+      state.players = [
+        { id: 0, name: "你 (玩家)", avatar: "👑", color: "#22d3ee", isHuman: true, cards: [], recentOpponents: [] },
+        ...BOT_PROFILES.map(b => ({ ...b, isHuman: false, cards: [], recentOpponents: [] }))
+      ];
+
+      state.players.forEach((p, idx) => {
+        const slice = deck.slice(idx * 8, idx * 8 + 8);
+        p.cards = slice.map((song, sIdx) => ({ song, slotIndex: INITIAL_SLOTS[sIdx] }));
+      });
+
+      state.round = 1;
+      state.scoutPlayerId = null;
+      state.selectedPrepCard = null;
+      state.draggingPrepCard = null;
+      document.getElementById('gameover-modal').classList.add('hidden');
+      document.getElementById('draft-modal').classList.add('hidden');
+
+      computePotentialOpponents();
+      enterPrepPhase();
+    }
+
+    function computePotentialOpponents() {
+      const me = state.players[0];
+      const recent = me.recentOpponents.slice(-4);
+      let candidates = state.players.filter(p => p.id !== 0 && !recent.includes(p.id));
+      if (candidates.length < 3) candidates = state.players.filter(p => p.id !== 0);
+      state.potentialOpponents = shuffle(candidates).slice(0, 3).map(p => p.id);
+      state.currentOpponentId = state.potentialOpponents[Math.floor(Math.random() * state.potentialOpponents.length)];
+    }
+
+    function clearBoardMeshes() {
+      state.boardCards.forEach(c => scene.remove(c.mesh));
+      state.boardCards = [];
+    }
+
+    function renderBoardForMatch(selfPlayer, enemyPlayer) {
+      clearBoardMeshes();
+      if (selfPlayer) {
+        selfPlayer.cards.forEach(item => {
+          state.boardCards.push(createCard3D(item.song, 'self', item.slotIndex));
+        });
+      }
+      if (enemyPlayer) {
+        enemyPlayer.cards.forEach(item => {
+          state.boardCards.push(createCard3D(item.song, 'enemy', item.slotIndex));
+        });
+      }
+    }
+
+    // Highlight Empty Slots in PREP Phase
+    function updatePrepSlotHighlights(active) {
+      const me = state.players[0];
+      const occupied = new Set(me.cards.map(c => c.slotIndex));
+      selfSlotMeshes.forEach(s => {
+        const isEmpty = !occupied.has(s.slotIndex);
+        if (active && isEmpty && state.phase === 'PREP' && state.scoutPlayerId === null) {
+          s.fillMat.opacity = 0.24;
+          s.edgeMat.color.setHex(0x34d399);
+          s.edgeMat.opacity = 0.9;
+        } else {
+          s.fillMat.opacity = 0.0;
+          s.edgeMat.color.setHex(0x38bdf8);
+          s.edgeMat.opacity = 0.26;
+        }
+      });
+    }
+
+    // ============================================================================
+    // 6. UI UPDATES (Sidebar, Banners, HUD)
+    // ============================================================================
+    function updateSidebar() {
+      const list = document.getElementById('player-list');
+      list.innerHTML = '';
+      const sorted = [...state.players].sort((a, b) => a.cards.length - b.cards.length);
+
+      sorted.forEach((p, rank) => {
+        const isPotential = state.potentialOpponents.includes(p.id);
+        const isCurrentOpp = (state.phase === 'BATTLE' || state.phase === 'RESOLVING' || state.phase === 'SEND_CARD') && p.id === state.currentOpponentId;
+        const isScouting = state.scoutPlayerId === p.id;
+
+        const btn = document.createElement('button');
+        btn.className = `w-full flex items-center justify-between px-2.5 py-1.5 rounded-xl text-left transition border text-xs cursor-pointer ${
+          p.isHuman
+            ? 'bg-cyan-500/15 border-cyan-400/50 text-white'
+            : isScouting
+              ? 'bg-amber-500/25 border-amber-400 text-amber-100'
+              : isCurrentOpp
+                ? 'bg-rose-500/20 border-rose-400/60 text-rose-100'
+                : 'bg-slate-800/60 hover:bg-slate-700/80 border-slate-700/50 text-slate-200'
+        }`;
+
+        btn.innerHTML = `
+          <div class="flex items-center gap-2 min-w-0">
+            <span class="text-[10px] font-black text-slate-400 w-3">${rank + 1}</span>
+            <span class="text-sm">${p.avatar}</span>
+            <span class="font-bold truncate">${p.name}</span>
+          </div>
+          <div class="flex items-center gap-1.5 shrink-0">
+            ${isPotential && state.phase === 'PREP' ? '<span title="下一轮潜在对手">⚔️</span>' : ''}
+            ${isCurrentOpp ? '<span class="text-[10px] text-rose-300 font-bold">对战中</span>' : ''}
+            <span class="px-1.5 py-0.5 rounded-md font-black tabular-nums ${p.cards.length <= 2 ? 'bg-amber-400 text-slate-950' : 'bg-slate-900/90 text-cyan-300'}">${p.cards.length}张</span>
+          </div>
+        `;
+
+        btn.onclick = () => {
+          if (state.phase !== 'PREP') return;
+          if (p.isHuman) exitScoutMode();
+          else enterScoutMode(p.id);
+        };
+        list.appendChild(btn);
+      });
+    }
+
+    let bannerTimer = null;
+    function showBanner(title, sub, borderColor = 'border-cyan-400/70', duration = 1500) {
+      const el = document.getElementById('center-banner');
+      const inner = document.getElementById('center-banner-inner');
+      document.getElementById('banner-title').textContent = title;
+      document.getElementById('banner-sub').textContent = sub;
+      inner.className = `glass-strong rounded-2xl px-6 py-3.5 text-center shadow-2xl border-2 ${borderColor} animate-pop`;
+      el.classList.remove('hidden');
+      clearTimeout(bannerTimer);
+      if (duration > 0) {
+        bannerTimer = setTimeout(() => el.classList.add('hidden'), duration);
+      }
+    }
+
+    // ============================================================================
+    // 7. PREP PHASE & SCOUTING
+    // ============================================================================
+    function enterPrepPhase() {
+      state.phase = 'PREP';
+      state.scoutPlayerId = null;
+      state.selectedPrepCard = null;
+      state.draggingPrepCard = null;
+      audio.stopMelody();
+
+      document.getElementById('round-badge').textContent = `第 ${state.round} 轮`;
+      document.getElementById('phase-badge').textContent = '备战摆牌期';
+      document.getElementById('music-hud').classList.add('hidden');
+      document.getElementById('battle-hint-bar').classList.add('hidden');
+      document.getElementById('scout-banner').classList.add('hidden');
+      document.getElementById('prep-bar').classList.remove('hidden');
+
+      renderBoardForMatch(state.players[0], null);
+      updatePrepSlotHighlights(false);
+      updateSidebar();
+
+      state.prepTimeLeft = 15;
+      document.getElementById('prep-timer').textContent = `${state.prepTimeLeft}s`;
+      clearInterval(state.prepTimerId);
+      state.prepTimerId = setInterval(() => {
+        state.prepTimeLeft--;
+        document.getElementById('prep-timer').textContent = `${Math.max(0, state.prepTimeLeft)}s`;
+        if (state.prepTimeLeft <= 0) {
+          clearInterval(state.prepTimerId);
+          startBattleRound();
+        }
+      }, 1000);
+    }
+
+    function enterScoutMode(playerId) {
+      state.scoutPlayerId = playerId;
+      state.selectedPrepCard = null;
+      state.draggingPrepCard = null;
+      updatePrepSlotHighlights(false);
+      const target = state.players.find(p => p.id === playerId);
+      document.getElementById('scout-target-name').textContent = `正在侦察：${target.avatar} ${target.name} 的阵地 (${target.cards.length}张)`;
+      document.getElementById('scout-banner').classList.remove('hidden');
+      renderBoardForMatch(null, target);
+      updateSidebar();
+      audio.playSnap();
+    }
+
+    function exitScoutMode() {
+      state.scoutPlayerId = null;
+      document.getElementById('scout-banner').classList.add('hidden');
+      renderBoardForMatch(state.players[0], null);
+      updatePrepSlotHighlights(false);
+      updateSidebar();
+      audio.playSnap();
+    }
+
+    function moveCardToSlot(card3D, targetSlotIndex) {
+      const me = state.players[0];
+      const existingCard = state.boardCards.find(c => c.zone === 'self' && c.slotIndex === targetSlotIndex && c !== card3D);
+
+      if (existingCard) {
+        // Swap
+        const oldSlot = card3D.slotIndex;
+        card3D.slotIndex = targetSlotIndex;
+        existingCard.slotIndex = oldSlot;
+
+        const itemA = me.cards.find(x => x.song.id === card3D.song.id);
+        const itemB = me.cards.find(x => x.song.id === existingCard.song.id);
+        if (itemA) itemA.slotIndex = card3D.slotIndex;
+        if (itemB) itemB.slotIndex = existingCard.slotIndex;
+
+        existingCard.homePos.copy(getSlotPosition('self', existingCard.slotIndex));
+        existingCard.state = 'resetting';
+      } else {
+        // Move to empty slot
+        card3D.slotIndex = targetSlotIndex;
+        const itemA = me.cards.find(x => x.song.id === card3D.song.id);
+        if (itemA) itemA.slotIndex = targetSlotIndex;
+      }
+
+      card3D.homePos.copy(getSlotPosition('self', card3D.slotIndex));
+      card3D.state = 'resetting';
+      card3D.highlightMesh.material.opacity = 0;
+      state.selectedPrepCard = null;
+      updatePrepSlotHighlights(false);
+      audio.playSnap();
+    }
+
+    // ============================================================================
+    // 8. 1v1 BATTLE PHASE & KARUTA RULES
+    // ============================================================================
+    function startBattleRound() {
+      clearInterval(state.prepTimerId);
+      audio.init();
+      state.phase = 'BATTLE';
+      state.scoutPlayerId = null;
+      state.selectedPrepCard = null;
+      state.draggingPrepCard = null;
+      updatePrepSlotHighlights(false);
+
+      document.getElementById('scout-banner').classList.add('hidden');
+      document.getElementById('prep-bar').classList.add('hidden');
+      document.getElementById('music-hud').classList.remove('hidden');
+      document.getElementById('battle-hint-bar').classList.remove('hidden');
+      document.getElementById('phase-badge').textContent = '1v1 听歌抢牌';
+
+      const me = state.players[0];
+      const opp = state.players.find(p => p.id === state.currentOpponentId);
+      me.recentOpponents.push(opp.id);
+
+      document.getElementById('vs-label').textContent = `VS ${opp.avatar} ${opp.name}`;
+      renderBoardForMatch(me, opp);
+      updateSidebar();
+
+      const localSongs = [...me.cards.map(c => c.song), ...opp.cards.map(c => c.song)];
+      const localIds = new Set(localSongs.map(s => s.id));
+      const emptyPool = ANIME_SONGS.filter(s => !localIds.has(s.id));
+
+      const chosen = [];
+      const shuffledLocal = shuffle(localSongs);
+      const shuffledEmpty = shuffle(emptyPool);
+      if (shuffledLocal.length >= 2 && shuffledEmpty.length >= 1) {
+        chosen.push(shuffledLocal[0], shuffledLocal[1], shuffledEmpty[0]);
+      } else {
+        chosen.push(...shuffledLocal.slice(0, 3));
+      }
+      state.roundSongs = shuffle(chosen);
+      state.songIdx = 0;
+
+      showBanner(`第 ${state.round} 轮开战！`, `对手：${opp.avatar} ${opp.name}`, 'border-amber-400/70', 1100);
+      setTimeout(() => playNextSong(), 1200);
+    }
+
+    function playNextSong() {
+      if (state.phase === 'GAMEOVER') return;
+      if (state.songIdx >= state.roundSongs.length) {
+        finishBattleRound();
+        return;
+      }
+
+      state.phase = 'BATTLE';
+      state.currentSong = state.roundSongs[state.songIdx];
+      state.songTimeLeft = 10.0;
+
+      document.getElementById('song-index-badge').textContent = `曲目 ${state.songIdx + 1}/${state.roundSongs.length}`;
+      document.getElementById('song-cue-title').textContent = '前奏缓冲中...';
+      document.getElementById('song-cue-sub').textContent = '听辨曲目，准备滑动扫飞！';
+
+      audio.playMelody(state.currentSong);
+
+      const activeIdx = state.songIdx;
+      setTimeout(() => {
+        if (state.phase !== 'BATTLE' || state.songIdx !== activeIdx) return;
+        updateSongHintDisplay();
+      }, 750);
+
+      scheduleAIReaction();
+    }
+
+    function updateSongHintDisplay() {
+      if (!state.currentSong) return;
+      const onBoard = state.boardCards.some(c => isCardActive(c) && c.song.id === state.currentSong.id);
+      if (state.showHint) {
+        document.getElementById('song-cue-title').textContent = `♪ ${state.currentSong.title}`;
+        document.getElementById('song-cue-sub').textContent = `出处：《${state.currentSong.anime}》 ${onBoard ? '' : '（空札 · 场上无此牌）'}`;
+      } else {
+        document.getElementById('song-cue-title').textContent = '♪ 正在播放动漫曲目...';
+        document.getElementById('song-cue-sub').textContent = '已关闭曲名辅助，请凭听觉抢牌！';
+      }
+    }
+
+    function isCardActive(c) {
+      return c.state !== 'removed' && c.state !== 'eliminated_flying';
+    }
+
+    function scheduleAIReaction() {
+      clearTimeout(state.aiTimeoutId);
+      const targetCard = state.boardCards.find(c => isCardActive(c) && c.song.id === state.currentSong.id);
+      const diffDelay = state.difficulty === 'easy' ? [3800, 6200] : state.difficulty === 'normal' ? [2300, 4000] : [1350, 2300];
+      const delay = diffDelay[0] + Math.random() * (diffDelay[1] - diffDelay[0]);
+
+      state.aiTimeoutId = setTimeout(() => {
+        if (state.phase !== 'BATTLE') return;
+        if (!targetCard) {
+          const actives = state.boardCards.filter(isCardActive);
+          if (Math.random() < 0.18 && actives.length > 0) {
+            executeAISwipe(actives[Math.floor(Math.random() * actives.length)], true);
+          }
+          return;
+        }
+        executeAISwipe(targetCard, false);
+      }, delay);
+    }
+
+    function executeAISwipe(card, isFoul) {
+      if (state.phase !== 'BATTLE') return;
+      state.phase = 'RESOLVING';
+      audio.stopMelody();
+      clearTimeout(state.aiTimeoutId);
+
+      aiPalmGroup.position.set(card.mesh.position.x, 0.2, card.mesh.position.z);
+      aiPalmGroup.visible = true;
+      setTimeout(() => { aiPalmGroup.visible = false; }, 380);
+
+      const swipeDir = new THREE.Vector3((Math.random() - 0.5) * 1.4, 0, 1).normalize();
+      const me = state.players[0];
+      const opp = state.players.find(p => p.id === state.currentOpponentId);
+
+      if (isFoul) {
+        triggerPhysicsScatter(card.mesh.position, swipeDir, 0xf43f5e, null, true);
+        audio.playChime();
+        showBanner('对手空札误触！', '你可以免费送 1 张自阵牌给对手！', 'border-cyan-400', 0);
+        setTimeout(() => beginSendCardPhase(), 1150);
+        return;
+      }
+
+      // Launch target card with radiant glow + collateral scatter!
+      triggerPhysicsScatter(card.mesh.position, swipeDir, 0xf43f5e, card, false);
+
+      if (card.zone === 'enemy') {
+        eliminateTargetCard(opp, card, swipeDir, 0xf43f5e);
+        showBanner('对手抢先防守！', `${opp.name} 击飞自阵《${card.song.title}》(-1)`, 'border-rose-400', 1400);
+      } else {
+        eliminateTargetCard(me, card, swipeDir, 0xf43f5e);
+        showBanner('对手攻阵成功！', `${opp.name} 击飞你的《${card.song.title}》并送来 1 张牌`, 'border-rose-500', 1500);
+        if (opp.cards.length > 0) {
+          setTimeout(() => transferCardBetweenPlayers(opp, me, 'self'), 650);
+        }
+      }
+
+      afterResolutionStep();
+    }
+
+    function handlePlayerSwipeResult(hitCards, swipeCenter, swipeDir) {
+      if (state.phase !== 'BATTLE') return;
+      state.phase = 'RESOLVING';
+      audio.stopMelody();
+      clearTimeout(state.aiTimeoutId);
+
+      const me = state.players[0];
+      const opp = state.players.find(p => p.id === state.currentOpponentId);
+      const targetCard = state.boardCards.find(c => isCardActive(c) && c.song.id === state.currentSong.id);
+
+      const touchedSelf = hitCards.some(c => c.zone === 'self');
+      const touchedEnemy = hitCards.some(c => c.zone === 'enemy');
+      const hitTarget = targetCard && hitCards.includes(targetCard);
+
+      // Rule 1: 空札 -> Foul!
+      if (!targetCard) {
+        triggerPhysicsScatter(swipeCenter, swipeDir, 0xf43f5e, null, true);
+        audio.playFoul();
+        showBanner('误触犯规! (空札)', '场上并无此曲，对手送来 1 张牌 (+1)', 'border-rose-500', 1500);
+        if (opp.cards.length > 0) {
+          setTimeout(() => transferCardBetweenPlayers(opp, me, 'self'), 650);
+        }
+        afterResolutionStep();
+        return;
+      }
+
+      // Rule 2: Hit target in Self Zone
+      if (hitTarget && targetCard.zone === 'self') {
+        triggerPhysicsScatter(swipeCenter, swipeDir, 0xfbbf24, targetCard, false);
+        eliminateTargetCard(me, targetCard, swipeDir, 0xfbbf24);
+        audio.playChime();
+        showBanner('命中目标! HIT! (防守 -1)', `精准扇飞《${targetCard.song.title}》`, 'border-amber-400', 1400);
+        afterResolutionStep();
+        return;
+      }
+
+      // Rule 3: Hit target in Enemy Zone -> Attack Success + Send Card
+      if (hitTarget && targetCard.zone === 'enemy') {
+        triggerPhysicsScatter(swipeCenter, swipeDir, 0x22d3ee, targetCard, false);
+        eliminateTargetCard(opp, targetCard, swipeDir, 0x22d3ee);
+        audio.playChime();
+        if (me.cards.length === 0) {
+          showBanner('命中目标! 攻阵绝杀！', `清空自阵获胜！`, 'border-amber-400', 1500);
+          afterResolutionStep();
+        } else {
+          showBanner('命中目标! 攻阵成功！', '请点击【自阵】任意 1 张牌送给对手 (-1)', 'border-amber-400', 0);
+          setTimeout(() => beginSendCardPhase(), 1150);
+        }
+        return;
+      }
+
+      // Rule 4: Cross-zone foul
+      if ((targetCard.zone === 'self' && touchedEnemy) || (targetCard.zone === 'enemy' && touchedSelf)) {
+        triggerPhysicsScatter(swipeCenter, swipeDir, 0xf43f5e, null, true);
+        audio.playFoul();
+        showBanner('误触犯规! (跨阵)', `目标在${targetCard.zone === 'self' ? '自阵' : '敌阵'}，对手送来 1 张牌 (+1)`, 'border-rose-500', 1500);
+        if (opp.cards.length > 0) {
+          setTimeout(() => transferCardBetweenPlayers(opp, me, 'self'), 650);
+        }
+        afterResolutionStep();
+        return;
+      }
+
+      // Rule 5: Missed target in same zone (Legal, no foul)
+      triggerPhysicsScatter(swipeCenter, swipeDir, 0x94a3b8, null, false);
+      showBanner('差一点！', '未扫中目标牌（同阵不判犯规）', 'border-slate-400', 1050);
+      setTimeout(() => {
+        resetScatteredCards();
+        state.phase = 'BATTLE';
+        audio.playMelody(state.currentSong);
+      }, 1050);
+    }
+
+    /**
+     * Launches the struck target card into the air with a bright Golden/Cyan Radiant Halo!
+     */
+    function eliminateTargetCard(ownerPlayer, card3D, swipeDir, glowHex = 0xfbbf24) {
+      ownerPlayer.cards = ownerPlayer.cards.filter(c => c.song.id !== card3D.song.id);
+      card3D.state = 'eliminated_flying';
+      card3D.fadeTimer = 1.25;
+
+      // Apply radiant emissive glow & border halo
+      card3D.haloMat.color.setHex(glowHex);
+      card3D.haloMat.opacity = 0.78;
+      card3D.haloMesh.visible = true;
+      card3D.topMat.emissive.setHex(glowHex);
+      card3D.topMat.emissiveIntensity = 0.85;
+
+      // Dramatic launch along swipe velocity vector with lift & 3D tumbling spin
+      const launchDir = swipeDir.clone().normalize();
+      card3D.vel.set(
+        launchDir.x * 11.5 + (Math.random() - 0.5) * 1.6,
+        6.8 + Math.random() * 1.8,
+        launchDir.z * 11.5 + (Math.random() - 0.5) * 1.6
+      );
+      card3D.angVel.set(
+        (Math.random() > 0.5 ? 1 : -1) * (12 + Math.random() * 6),
+        (Math.random() - 0.5) * 18,
+        (Math.random() > 0.5 ? 1 : -1) * (10 + Math.random() * 6)
+      );
+
+      spawnBurst(card3D.mesh.position, glowHex, 34);
+      updateSidebar();
+    }
+
+    function beginSendCardPhase() {
+      resetScatteredCards();
+      state.phase = 'SEND_CARD';
+      state.boardCards.forEach(c => {
+        if (c.zone === 'self' && isCardActive(c)) {
+          c.highlightMesh.material.color.setHex(0xfbbf24);
+          c.highlightMesh.material.opacity = 0.72;
+        }
+      });
+    }
+
+    function completeSendCard(card3D) {
+      if (state.phase !== 'SEND_CARD') return;
+      state.phase = 'RESOLVING';
+      state.boardCards.forEach(c => { c.highlightMesh.material.opacity = 0; });
+
+      const me = state.players[0];
+      const opp = state.players.find(p => p.id === state.currentOpponentId);
+
+      me.cards = me.cards.filter(c => c.song.id !== card3D.song.id);
+      const freeSlot = findFreeSlot(opp);
+      opp.cards.push({ song: card3D.song, slotIndex: freeSlot });
+
+      card3D.zone = 'enemy';
+      card3D.slotIndex = freeSlot;
+      card3D.topMat.map = getCardTexture(card3D.song, true);
+      card3D.topMat.needsUpdate = true;
+      card3D.arcStart.copy(card3D.mesh.position);
+      card3D.arcEnd.copy(getSlotPosition('enemy', freeSlot));
+      card3D.homePos.copy(card3D.arcEnd);
+      card3D.arcProgress = 0;
+      card3D.state = 'flying_arc';
+
+      audio.playSnap();
+      showBanner('送牌完成！', `将《${card3D.song.title}》送入敌阵，自阵 -1`, 'border-cyan-400', 1200);
+      updateSidebar();
+      afterResolutionStep();
+    }
+
+    function transferCardBetweenPlayers(fromPlayer, toPlayer, targetZone) {
+      if (fromPlayer.cards.length === 0) return;
+      const item = fromPlayer.cards.pop();
+      const freeSlot = findFreeSlot(toPlayer);
+      toPlayer.cards.push({ song: item.song, slotIndex: freeSlot });
+
+      const card3D = state.boardCards.find(c => isCardActive(c) && c.song.id === item.song.id);
+      if (card3D) {
+        card3D.zone = targetZone;
+        card3D.slotIndex = freeSlot;
+        card3D.topMat.map = getCardTexture(card3D.song, targetZone === 'enemy');
+        card3D.topMat.needsUpdate = true;
+        card3D.arcStart.copy(card3D.mesh.position);
+        card3D.arcEnd.copy(getSlotPosition(targetZone, freeSlot));
+        card3D.homePos.copy(card3D.arcEnd);
+        card3D.arcProgress = 0;
+        card3D.state = 'flying_arc';
+      }
+      updateSidebar();
+    }
+
+    function findFreeSlot(player) {
+      const used = new Set(player.cards.map(c => c.slotIndex));
+      for (let i = 0; i < TOTAL_SLOTS; i++) {
+        if (!used.has(i)) return i;
+      }
+      return player.cards.length % TOTAL_SLOTS;
+    }
+
+    function afterResolutionStep() {
+      const winner = state.players.find(p => p.cards.length === 0);
+      if (winner) {
+        setTimeout(() => triggerGameOver(winner), 1350);
+        return;
+      }
+      setTimeout(() => {
+        resetScatteredCards();
+        state.songIdx++;
+        setTimeout(() => playNextSong(), 650);
+      }, 1150);
+    }
+
+    function finishBattleRound() {
+      audio.stopMelody();
+      const others = state.players.filter(p => p.id !== 0 && p.id !== state.currentOpponentId);
+      for (let i = 0; i < others.length; i += 2) {
+        const a = others[i], b = others[i + 1];
+        if (!a || !b) continue;
+        const winner = Math.random() < 0.5 ? a : b;
+        const drop = Math.min(winner.cards.length, Math.random() < 0.65 ? 1 : 2);
+        for (let d = 0; d < drop; d++) winner.cards.pop();
+      }
+      updateSidebar();
+
+      const overallWinner = state.players.find(p => p.cards.length === 0);
+      if (overallWinner) {
+        triggerGameOver(overallWinner);
+        return;
+      }
+
+      state.round++;
+      computePotentialOpponents();
+
+      if ((state.round - 1) % 2 === 0) {
+        state.phase = 'DRAFT';
+        document.getElementById('draft-modal').classList.remove('hidden');
+      } else {
+        enterPrepPhase();
+      }
+    }
+
+    function triggerGameOver(winner) {
+      state.phase = 'GAMEOVER';
+      audio.stopMelody();
+      audio.playChime();
+
+      document.getElementById('gameover-title').textContent = winner.isHuman
+        ? '恭喜吃鸡！你清空了自阵！'
+        : `${winner.avatar} ${winner.name} 率先清零夺冠！`;
+      document.getElementById('gameover-subtitle').textContent = `共激战 ${state.round} 轮 · 按剩余歌牌数排名`;
+
+      const sorted = [...state.players].sort((a, b) => a.cards.length - b.cards.length);
+      const list = document.getElementById('podium-list');
+      list.innerHTML = '';
+      sorted.forEach((p, idx) => {
+        const row = document.createElement('div');
+        row.className = `flex items-center justify-between px-3.5 py-2 rounded-xl text-xs font-bold ${
+          idx === 0 ? 'bg-amber-500/20 border border-amber-400/50 text-amber-200'
+          : p.isHuman ? 'bg-cyan-500/20 border border-cyan-400/50 text-cyan-100'
+          : 'bg-slate-800/70 text-slate-300'
+        }`;
+        row.innerHTML = `
+          <div class="flex items-center gap-2.5">
+            <span class="w-5 text-center font-black">${idx === 0 ? '🥇' : idx === 1 ? '🥈' : idx === 2 ? '🥉' : `#${idx + 1}`}</span>
+            <span>${p.avatar} ${p.name}</span>
+          </div>
+          <span>剩余 ${p.cards.length} 张</span>
+        `;
+        list.appendChild(row);
+      });
+      document.getElementById('gameover-modal').classList.remove('hidden');
+    }
+
+    // ============================================================================
+    // 9. 3D PHYSICS SCATTER & MAGNETIC SNAP RESET
+    // ============================================================================
+    function triggerPhysicsScatter(originPos, swipeDir, burstColor, excludeTargetCard = null, isFoulFlash = false) {
+      audio.playSlap();
+      state.hitStopTimer = 0.16; // Crisp 160ms Hit-Stop impact pause!
+      spawnBurst(originPos, burstColor, 20);
+
+      state.boardCards.forEach(c => {
+        if (!isCardActive(c) || c === excludeTargetCard) return;
+        const dist = Math.hypot(c.mesh.position.x - originPos.x, c.mesh.position.z - originPos.z);
+        if (dist <= PALM_R + CARD_W * 0.65) {
+          c.state = 'scattered';
+          const spread = new THREE.Vector3((Math.random() - 0.5) * 3.4, 0, (Math.random() - 0.5) * 2.4);
+          c.vel.copy(swipeDir).multiplyScalar(7.2 + Math.random() * 3.8).add(spread);
+          c.vel.y = 4.0 + Math.random() * 3.2;
+          c.angVel.set((Math.random() - 0.5) * 14, (Math.random() - 0.5) * 16, (Math.random() - 0.5) * 14);
+          if (isFoulFlash) {
+            c.topMat.emissive.setHex(0xf43f5e);
+            c.topMat.emissiveIntensity = 0.7;
+          }
+        }
+      });
+    }
+
+    function resetScatteredCards() {
+      let anyReset = false;
+      state.boardCards.forEach(c => {
+        if (c.state === 'scattered') {
+          c.state = 'resetting';
+          c.topMat.emissive.setHex(0x000000);
+          c.topMat.emissiveIntensity = 0;
+          anyReset = true;
+        }
+      });
+      if (anyReset) audio.playSnap();
+    }
+
+    // ============================================================================
+    // 10. CUSTOM HAND CURSOR UI + DYNAMIC PERSPECTIVE-MATCHED RANGE RING
+    // ============================================================================
+    const customCursorEl = document.getElementById('custom-cursor');
+    const cursorRingEl = document.getElementById('cursor-ring');
+    const cursorHandWrap = document.getElementById('cursor-hand-wrap');
+    const handOpenSvg = document.getElementById('hand-open-svg');
+    const handSlapSvg = document.getElementById('hand-slap-svg');
+
+    let isPointerOverCanvas = false;
+
+    // Project 3D world radius (PALM_R = 0.8 * CARD_W) into exact screen pixel diameter at worldPt
+    function computeProjectedDiameterPx(worldPt) {
+      if (!worldPt) return 96;
+      const p1 = worldPt.clone().project(camera);
+      const p2 = worldPt.clone().add(new THREE.Vector3(PALM_R, 0, 0)).project(camera);
+      const dxPx = Math.abs(p2.x - p1.x) * (window.innerWidth / 2);
+      return Math.max(48, Math.min(220, dxPx * 2));
+    }
+
+    function updateCustomCursorVisual(clientX, clientY, worldPt, swipingNow, swipeAngleRad = 0) {
+      if (!isPointerOverCanvas) {
+        customCursorEl.style.display = 'none';
+        tableRingGroup.visible = false;
+        return;
+      }
+      customCursorEl.style.display = 'flex';
+      customCursorEl.style.transform = `translate(${clientX}px, ${clientY}px) translate(-50%, -50%)`;
+
+      const diamPx = computeProjectedDiameterPx(worldPt);
+      cursorRingEl.style.width = `${diamPx}px`;
+      cursorRingEl.style.height = `${diamPx}px`;
+
+      if (swipingNow) {
+        cursorRingEl.classList.add('swiping');
+        handOpenSvg.classList.add('hidden');
+        handSlapSvg.classList.remove('hidden');
+        const deg = (swipeAngleRad * 180) / Math.PI;
+        cursorHandWrap.style.transform = `rotate(${Math.max(-45, Math.min(45, deg * 0.35))}deg) scale(1.12)`;
+      } else {
+        cursorRingEl.classList.remove('swiping');
+        handOpenSvg.classList.remove('hidden');
+        handSlapSvg.classList.add('hidden');
+        cursorHandWrap.style.transform = `rotate(0deg) scale(1)`;
+      }
+
+      // 3D Projected Ring directly on tatami surface
+      if (worldPt && Math.abs(worldPt.x) < 5.2 && Math.abs(worldPt.z) < 6.0) {
+        tableRingGroup.position.set(worldPt.x, 0.025, worldPt.z);
+        tableRingGroup.visible = true;
+        ringMat.color.setHex(swipingNow ? 0xfbbf24 : 0x22d3ee);
+        innerDiskMat.color.setHex(swipingNow ? 0xfbbf24 : 0x22d3ee);
+        innerDiskMat.opacity = swipingNow ? 0.22 : 0.1;
+      } else {
+        tableRingGroup.visible = false;
+      }
+    }
+
+    // Hide custom cursor when hovering over HUD elements
+    document.querySelectorAll('.hud-zone').forEach(el => {
+      el.addEventListener('pointerenter', () => {
+        isPointerOverCanvas = false;
+        customCursorEl.style.display = 'none';
+        tableRingGroup.visible = false;
+      });
+    });
+
+    // ============================================================================
+    // 11. POINTER & KEYBOARD INPUT (Swipe, Space-Hover, Prep Click & Drag-to-Empty)
+    // ============================================================================
+    const raycaster = new THREE.Raycaster();
+    const pointerNDC = new THREE.Vector2();
+    let isSwiping = false;
+    let spaceHeld = false;
+    let swipeLastWorld = new THREE.Vector3();
+    let swipeHitCards = new Set();
+    let totalSwipeDist = 0;
+
+    function getWorldPointFromEvent(clientX, clientY) {
+      pointerNDC.x = (clientX / window.innerWidth) * 2 - 1;
+      pointerNDC.y = -(clientY / window.innerHeight) * 2 + 1;
+      raycaster.setFromCamera(pointerNDC, camera);
+      const pt = new THREE.Vector3();
+      const hit = raycaster.ray.intersectPlane(tablePlane, pt);
+      return hit ? pt : null;
+    }
+
+    function getCardAtPointer(clientX, clientY) {
+      pointerNDC.x = (clientX / window.innerWidth) * 2 - 1;
+      pointerNDC.y = -(clientY / window.innerHeight) * 2 + 1;
+      raycaster.setFromCamera(pointerNDC, camera);
+      const meshes = state.boardCards.filter(isCardActive).map(c => c.mesh);
+      const hits = raycaster.intersectObjects(meshes, false);
+      if (hits.length > 0) return state.boardCards.find(c => c.mesh === hits[0].object);
+      return null;
+    }
+
+    function getSelfSlotAtPointer(clientX, clientY) {
+      pointerNDC.x = (clientX / window.innerWidth) * 2 - 1;
+      pointerNDC.y = -(clientY / window.innerHeight) * 2 + 1;
+      raycaster.setFromCamera(pointerNDC, camera);
+      const hitPlanes = selfSlotMeshes.map(s => s.hitPlane);
+      const hits = raycaster.intersectObjects(hitPlanes, false);
+      if (hits.length > 0) return hits[0].object.userData.slotIndex;
+      return null;
+    }
+
+    function startSwipe(worldPt) {
+      if (!worldPt) return;
+      isSwiping = true;
+      swipeLastWorld.copy(worldPt);
+      swipeHitCards.clear();
+      totalSwipeDist = 0;
+      ribbonPoints.length = 0;
+      ribbonPoints.push(worldPt.clone());
+      if (state.showHitbox) {
+        palmGroup.position.set(worldPt.x, 0.12, worldPt.z);
+        palmGroup.visible = true;
+      }
+    }
+
+    function updateSwipe(worldPt, clientX, clientY) {
+      if (!isSwiping || !worldPt) return;
+      const stepDist = worldPt.distanceTo(swipeLastWorld);
+      if (stepDist < 0.04) return;
+      totalSwipeDist += stepDist;
+
+      const dir = new THREE.Vector3().subVectors(worldPt, swipeLastWorld).normalize();
+      const angle = Math.atan2(dir.z, dir.x);
+      swipeLastWorld.copy(worldPt);
+
+      ribbonPoints.push(worldPt.clone());
+      if (ribbonPoints.length > MAX_RIBBON_PTS) ribbonPoints.shift();
+      updateRibbonGeometry();
+
+      updateCustomCursorVisual(clientX, clientY, worldPt, true, angle);
+
+      if (state.showHitbox) {
+        palmGroup.position.set(worldPt.x, 0.12, worldPt.z);
+        palmGroup.visible = true;
+      }
+
+      // Check intersection with cards using exact 1.6x palm collider radius
+      if (state.phase === 'BATTLE' && totalSwipeDist >= 0.3) {
+        state.boardCards.forEach(c => {
+          if (!isCardActive(c)) return;
+          const dist = Math.hypot(c.mesh.position.x - worldPt.x, c.mesh.position.z - worldPt.z);
+          if (dist <= PALM_R + CARD_W * 0.35) {
+            swipeHitCards.add(c);
+          }
+        });
+
+        if (swipeHitCards.size > 0) {
+          const hits = Array.from(swipeHitCards);
+          endSwipe(false);
+          handlePlayerSwipeResult(hits, worldPt.clone(), dir);
+        }
+      }
+    }
+
+    function endSwipe(checkShortClick = true) {
+      if (!isSwiping) return;
+      isSwiping = false;
+      palmGroup.visible = false;
+      ribbonMesh.visible = false;
+      ribbonPoints.length = 0;
+
+      if (checkShortClick && state.phase === 'BATTLE' && totalSwipeDist < 0.4) {
+        showBanner('请滑动扫过目标牌！', '本游戏还原真实歌牌手势，需滑动扇飞而非单击', 'border-amber-400', 1150);
+      }
+    }
+
+    const dom = renderer.domElement;
+
+    dom.addEventListener('pointerenter', () => { isPointerOverCanvas = true; });
+    dom.addEventListener('pointerleave', () => {
+      isPointerOverCanvas = false;
+      customCursorEl.style.display = 'none';
+      tableRingGroup.visible = false;
+    });
+
+    dom.addEventListener('pointerdown', e => {
+      audio.init();
+      const card = getCardAtPointer(e.clientX, e.clientY);
+      const pt = getWorldPointFromEvent(e.clientX, e.clientY);
+
+      // PREP Phase: Click-to-Empty-Slot OR Drag-and-Drop
+      if (state.phase === 'PREP' && state.scoutPlayerId === null) {
+        if (card && card.zone === 'self') {
+          if (state.selectedPrepCard && state.selectedPrepCard !== card) {
+            // Click another card -> Swap immediately
+            moveCardToSlot(state.selectedPrepCard, card.slotIndex);
+            return;
+          }
+          // Begin potential drag or select
+          state.draggingPrepCard = card;
+          state.prepDragStartPt.copy(pt || card.mesh.position);
+          state.prepDidDrag = false;
+          card.highlightMesh.material.color.setHex(0x22d3ee);
+          card.highlightMesh.material.opacity = 0.78;
+          updatePrepSlotHighlights(true);
+          audio.playSnap();
+          return;
+        }
+
+        // Clicked an empty slot while a card is selected!
+        if (state.selectedPrepCard) {
+          const slotIdx = getSelfSlotAtPointer(e.clientX, e.clientY);
+          if (slotIdx !== null) {
+            moveCardToSlot(state.selectedPrepCard, slotIdx);
+            return;
+          }
+        }
+        return;
+      }
+
+      if (state.phase === 'SEND_CARD') {
+        if (card && card.zone === 'self' && isCardActive(card)) {
+          completeSendCard(card);
+        }
+        return;
+      }
+
+      if (state.phase === 'BATTLE' && pt) {
+        startSwipe(pt);
+        updateCustomCursorVisual(e.clientX, e.clientY, pt, true, 0);
+      }
+    });
+
+    dom.addEventListener('pointermove', e => {
+      isPointerOverCanvas = true;
+      const pt = getWorldPointFromEvent(e.clientX, e.clientY);
+
+      // Handle PREP Drag-and-Drop
+      if (state.phase === 'PREP' && state.draggingPrepCard && pt) {
+        if (pt.distanceTo(state.prepDragStartPt) > 0.15) {
+          state.prepDidDrag = true;
+        }
+        if (state.prepDidDrag) {
+          state.draggingPrepCard.mesh.position.set(pt.x, 0.45, pt.z);
+        }
+        updateCustomCursorVisual(e.clientX, e.clientY, pt, false, 0);
+        return;
+      }
+
+      if (isSwiping) {
+        updateSwipe(pt, e.clientX, e.clientY);
+      } else if (spaceHeld && state.phase === 'BATTLE' && pt) {
+        startSwipe(pt);
+        updateCustomCursorVisual(e.clientX, e.clientY, pt, true, 0);
+      } else {
+        updateCustomCursorVisual(e.clientX, e.clientY, pt, spaceHeld, 0);
+      }
+    });
+
+    window.addEventListener('pointerup', e => {
+      // Finish PREP Drag-and-Drop or Click-Select
+      if (state.phase === 'PREP' && state.draggingPrepCard) {
+        const card = state.draggingPrepCard;
+        state.draggingPrepCard = null;
+        if (state.prepDidDrag) {
+          const dropSlot = getSelfSlotAtPointer(e.clientX, e.clientY);
+          if (dropSlot !== null && dropSlot !== card.slotIndex) {
+            moveCardToSlot(card, dropSlot);
+          } else {
+            // Snap back
+            card.state = 'resetting';
+            card.highlightMesh.material.opacity = 0;
+            updatePrepSlotHighlights(false);
+          }
+        } else {
+          // Was a click: toggle selection
+          if (state.selectedPrepCard === card) {
+            card.highlightMesh.material.opacity = 0;
+            state.selectedPrepCard = null;
+            updatePrepSlotHighlights(false);
+          } else {
+            if (state.selectedPrepCard) state.selectedPrepCard.highlightMesh.material.opacity = 0;
+            state.selectedPrepCard = card;
+            card.highlightMesh.material.opacity = 0.78;
+            updatePrepSlotHighlights(true);
+          }
+        }
+        return;
+      }
+
+      if (isSwiping && !spaceHeld) {
+        endSwipe(true);
+        const pt = getWorldPointFromEvent(e.clientX, e.clientY);
+        updateCustomCursorVisual(e.clientX, e.clientY, pt, false, 0);
+      }
+    });
+
+    window.addEventListener('keydown', e => {
+      if (e.code === 'Space' && !e.repeat) {
+        e.preventDefault();
+        spaceHeld = true;
+      }
+    });
+    window.addEventListener('keyup', e => {
+      if (e.code === 'Space') {
+        spaceHeld = false;
+        if (isSwiping) endSwipe(false);
+      }
+    });
+
+    // ============================================================================
+    // 12. UI BUTTON BINDINGS
+    // ============================================================================
+    document.getElementById('toggle-hitbox').onchange = e => {
+      state.showHitbox = e.target.checked;
+      if (!state.showHitbox) palmGroup.visible = false;
+    };
+
+    document.getElementById('toggle-hint').onchange = e => {
+      state.showHint = e.target.checked;
+      if (state.phase === 'BATTLE') updateSongHintDisplay();
+    };
+
+    document.getElementById('btn-camera').onclick = e => {
+      if (cameraMode === 'arena') {
+        cameraMode = 'top';
+        camTargetPos.set(0, 14.8, 2.2);
+        e.target.textContent = '视角: 80° 顶视无畸变';
+      } else {
+        cameraMode = 'arena';
+        camTargetPos.set(0, 12.6, 6.2);
+        e.target.textContent = '视角: 65° 竞技俯角';
+      }
+    };
+
+    document.getElementById('btn-mute').onclick = e => {
+      const m = audio.toggleMute();
+      e.target.textContent = m ? '🔇' : '🔊';
+    };
+
+    document.getElementById('btn-start-battle').onclick = () => {
+      if (state.phase === 'PREP') startBattleRound();
+    };
+
+    document.getElementById('btn-return-self').onclick = () => exitScoutMode();
+
+    document.getElementById('btn-toggle-sidebar').onclick = () => {
+      const sb = document.getElementById('lobby-sidebar');
+      sb.classList.toggle('hidden');
+      sb.classList.toggle('flex');
+    };
+
+    document.querySelectorAll('.diff-btn').forEach(btn => {
+      btn.onclick = () => {
+        state.difficulty = btn.dataset.diff;
+        document.querySelectorAll('.diff-btn').forEach(b => {
+          b.className = 'diff-btn px-2 py-1 rounded-lg font-semibold text-slate-300 hover:text-white transition cursor-pointer';
+        });
+        btn.className = 'diff-btn px-2 py-1 rounded-lg font-semibold bg-cyan-500/25 text-cyan-300 border border-cyan-400/40 transition cursor-pointer';
+      };
+    });
+
+    document.getElementById('btn-close-draft').onclick = () => {
+      document.getElementById('draft-modal').classList.add('hidden');
+      enterPrepPhase();
+    };
+
+    document.getElementById('btn-restart').onclick = () => initGame();
+
+    // ============================================================================
+    // 13. MAIN ANIMATION & WAVEFORM LOOP
+    // ============================================================================
+    const waveCanvas = document.getElementById('waveform-canvas');
+    const waveCtx = waveCanvas.getContext('2d');
+    const clock = new THREE.Clock();
+
+    function drawWaveform() {
+      waveCtx.clearRect(0, 0, waveCanvas.width, waveCanvas.height);
+      const bars = 16;
+      const barW = waveCanvas.width / bars;
+      if (audio.analyser && audio.isPlayingMelody && !audio.muted) {
+        audio.analyser.getByteFrequencyData(audio.dataArray);
+      }
+      for (let i = 0; i < bars; i++) {
+        let val = 0.15;
+        if (audio.isPlayingMelody) {
+          val = (audio.dataArray && !audio.muted)
+            ? Math.max(0.15, audio.dataArray[i] / 255)
+            : 0.25 + Math.abs(Math.sin(performance.now() * 0.008 + i * 0.6)) * 0.65;
+        }
+        const h = val * (waveCanvas.height - 6);
+        waveCtx.fillStyle = i % 2 === 0 ? '#22d3ee' : '#fbbf24';
+        waveCtx.fillRect(i * barW + 2, (waveCanvas.height - h) / 2, barW - 4, h);
+      }
+    }
+
+    function animate() {
+      requestAnimationFrame(animate);
+      const rawDt = Math.min(clock.getDelta(), 0.05);
+
+      camera.position.lerp(camTargetPos, 0.08);
+      camera.lookAt(0, 0, 0.25);
+
+      // Pulse selected card elevation in PREP
+      if (state.phase === 'PREP' && state.selectedPrepCard && !state.draggingPrepCard) {
+        state.selectedPrepCard.mesh.position.y = CARD_T / 2 + 0.14 + Math.sin(performance.now() * 0.008) * 0.04;
+      }
+
+      // Hit-Stop freeze frame (~160ms)
+      if (state.hitStopTimer > 0) {
+        state.hitStopTimer -= rawDt;
+        renderer.render(scene, camera);
+        return;
+      }
+
+      // Battle Song Timer
+      if (state.phase === 'BATTLE') {
+        state.songTimeLeft -= rawDt;
+        const pct = Math.max(0, (state.songTimeLeft / 10.0) * 100);
+        document.getElementById('song-progress-bar').style.width = `${pct}%`;
+        document.getElementById('song-timer-text').textContent = `${Math.max(0, state.songTimeLeft).toFixed(1)}s`;
+
+        if (state.songTimeLeft <= 0) {
+          state.phase = 'RESOLVING';
+          audio.stopMelody();
+          clearTimeout(state.aiTimeoutId);
+          showBanner('超时空过！', `曲目《${state.currentSong.title}》保留在原阵地`, 'border-slate-400', 1400);
+          afterResolutionStep();
+        }
+      }
+
+      // Update 3D Cards Physics, Radiant Flying Target & Magnetic Snap
+      state.boardCards.forEach(c => {
+        if (c.state === 'eliminated_flying') {
+          c.vel.y -= 16.0 * rawDt;
+          c.mesh.position.addScaledVector(c.vel, rawDt);
+          c.mesh.rotation.x += c.angVel.x * rawDt;
+          c.mesh.rotation.y += c.angVel.y * rawDt;
+          c.mesh.rotation.z += c.angVel.z * rawDt;
+
+          c.fadeTimer -= rawDt;
+          const alpha = Math.max(0, Math.min(1, c.fadeTimer / 0.65));
+          c.mats.forEach(m => { m.opacity = alpha; });
+          c.haloMat.opacity = alpha * 0.8;
+
+          if (c.fadeTimer <= 0) {
+            c.state = 'removed';
+            scene.remove(c.mesh);
+          }
+        } else if (c.state === 'scattered') {
+          c.vel.y -= 18.0 * rawDt;
+          c.mesh.position.addScaledVector(c.vel, rawDt);
+          c.mesh.rotation.x += c.angVel.x * rawDt;
+          c.mesh.rotation.y += c.angVel.y * rawDt;
+          c.mesh.rotation.z += c.angVel.z * rawDt;
+
+          if (c.mesh.position.y < CARD_T / 2 + 0.02) {
+            c.mesh.position.y = CARD_T / 2 + 0.02;
+            c.vel.y *= -0.35;
+            c.vel.x *= 0.82;
+            c.vel.z *= 0.82;
+            c.angVel.multiplyScalar(0.75);
+          }
+        } else if (c.state === 'resetting') {
+          c.mesh.position.lerp(c.homePos, 0.17);
+          c.mesh.rotation.x *= 0.82;
+          c.mesh.rotation.y *= 0.82;
+          c.mesh.rotation.z *= 0.82;
+          if (c.mesh.position.distanceTo(c.homePos) < 0.02) {
+            c.mesh.position.copy(c.homePos);
+            c.mesh.rotation.set(0, 0, 0);
+            c.state = 'idle';
+          }
+        } else if (c.state === 'flying_arc') {
+          c.arcProgress += rawDt * 2.2;
+          const t = Math.min(1, c.arcProgress);
+          c.mesh.position.lerpVectors(c.arcStart, c.arcEnd, t);
+          c.mesh.position.y += Math.sin(t * Math.PI) * 2.8;
+          c.mesh.rotation.x = Math.sin(t * Math.PI) * 0.8;
+          if (t >= 1) {
+            c.mesh.position.copy(c.arcEnd);
+            c.mesh.rotation.set(0, 0, 0);
+            c.state = 'idle';
+          }
+        }
+      });
+
+      // Update 3D Burst Particles
+      for (let i = particles.length - 1; i >= 0; i--) {
+        const p = particles[i];
+        p.life -= rawDt;
+        if (p.life <= 0) {
+          scene.remove(p.mesh);
+          particles.splice(i, 1);
+          continue;
+        }
+        p.vel.y -= 14 * rawDt;
+        p.mesh.position.addScaledVector(p.vel, rawDt);
+        p.mesh.rotation.x += 8 * rawDt;
+        p.mesh.rotation.y += 8 * rawDt;
+        p.mesh.material.opacity = Math.max(0, p.life / p.maxLife);
+      }
+
+      drawWaveform();
+      renderer.render(scene, camera);
+    }
+
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    window.onload = function () {
+      initGame();
+      animate();
+    };
+  </script>
+</body>
+</html>

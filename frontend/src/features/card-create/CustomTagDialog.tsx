@@ -1,0 +1,50 @@
+import { useState, useEffect } from 'react'
+import { Button, Input, ModalSurface } from '../../components/ui'
+import { Plus } from 'lucide-react'
+
+interface CustomTagDialogProps {
+  open: boolean
+  /** 确认回调（入参为去空白的标签名） */
+  onConfirm: (tag: string) => void
+  onCancel: () => void
+}
+
+/** 自定义标签弹窗：输入标签名，回车或确认后交由页面并入表单标签 */
+export function CustomTagDialog({ open, onConfirm, onCancel }: CustomTagDialogProps) {
+  const [value, setValue] = useState('')
+
+  // 每次打开时清空输入（与原打开时 setNewTagInput('') 行为一致）
+  useEffect(() => {
+    if (open) setValue('')
+  }, [open])
+
+  /** 确认：非空时回调并关闭；空值仅关闭（与原确认按钮行为一致） */
+  const confirm = () => {
+    if (value.trim()) onConfirm(value.trim())
+    onCancel()
+  }
+
+  return (
+    <ModalSurface open={open} onClose={onCancel} title="自定义标签" size="sm">
+      {/* 副标题 */}
+      <p className="text-gold/40 text-tiny mb-4 font-serif">为歌牌赋予独特属性吧～</p>
+      <Input
+        type="text"
+        value={value}
+        onChange={e => setValue(e.target.value)}
+        onKeyDown={e => {
+          if (e.key === 'Enter' && value.trim()) confirm()
+        }}
+        className="text-sm mb-4"
+        placeholder="输入标签名…"
+        autoFocus
+      />
+      <div className="flex gap-2">
+        <Button variant="outline" className="flex-1" onClick={onCancel}>取消</Button>
+        <Button onClick={confirm} disabled={!value.trim()}>
+          <Plus className="mr-0.5 inline h-3 w-3" /> 添加
+        </Button>
+      </div>
+    </ModalSurface>
+  )
+}
